@@ -1,0 +1,307 @@
+{
+  "schema": 1,
+  "title": "全图雷达·独立测试版（免 APmap｜内置导航与分元素蛋）",
+  "description": "完全独立运行，无需 APbetterMap：特殊奇波、真宝箱/宝箱怪、随机/固定/9元素独立奇波蛋；内置大地图与小地图自动路线、传送点引导与视野外边缘追踪。默认 F6 显隐。",
+  "fields": [
+    {
+      "key": "enabled_on_start",
+      "type": "checkbox",
+      "label": "启动时开启总开关",
+      "group": "核心与路线",
+      "default": true
+    },
+    {
+      "key": "hotkey",
+      "type": "hotkey",
+      "label": "显示／隐藏雷达",
+      "group": "核心与路线",
+      "default": {
+        "key": 117,
+        "control": false,
+        "alt": false,
+        "shift": false
+      }
+    },
+    {
+      "key": "show_special_kibo",
+      "type": "checkbox",
+      "label": "特殊奇波（闪光/异色/稀有）",
+      "group": "核心与路线",
+      "default": true
+    },
+    {
+      "key": "route_enabled",
+      "type": "checkbox",
+      "label": "开启自动路线规划（大地图连线 + 3D 下一站）",
+      "group": "核心与路线",
+      "default": true
+    },
+    {
+      "key": "route_target",
+      "type": "select",
+      "label": "路线包含目标",
+      "group": "核心与路线",
+      "default": "daily_and_eggs",
+      "options": [
+        {
+          "value": "daily_and_eggs",
+          "label": "日常箱/怪 + 已开奇波蛋"
+        },
+        {
+          "value": "daily_only",
+          "label": "仅日常箱与宝箱怪"
+        },
+        {
+          "value": "eggs_only",
+          "label": "仅已开奇波蛋"
+        },
+        {
+          "value": "all",
+          "label": "全部已开点位（含永久箱）"
+        }
+      ]
+    },
+    {
+      "key": "route_max_jump",
+      "type": "integer",
+      "label": "分段传送阈值（米）",
+      "group": "核心与路线",
+      "min": 150,
+      "max": 1200,
+      "step": 50,
+      "default": 450
+    },
+    {
+      "key": "show_chest_daily",
+      "type": "checkbox",
+      "label": "日常真宝箱（每日 04:00）",
+      "group": "宝箱筛选",
+      "default": true
+    },
+    {
+      "key": "show_chest_mimic",
+      "type": "checkbox",
+      "label": "日常宝箱怪",
+      "group": "宝箱筛选",
+      "default": true
+    },
+    {
+      "key": "show_chest_holy",
+      "type": "checkbox",
+      "label": "神圣 / 暗黑宝箱",
+      "group": "宝箱筛选",
+      "default": true
+    },
+    {
+      "key": "show_chest_gold",
+      "type": "checkbox",
+      "label": "金质宝箱",
+      "group": "宝箱筛选",
+      "default": true
+    },
+    {
+      "key": "show_chest_iron",
+      "type": "checkbox",
+      "label": "铁质 / 银质宝箱",
+      "group": "宝箱筛选",
+      "default": true
+    },
+    {
+      "key": "show_chest_wood",
+      "type": "checkbox",
+      "label": "木质宝箱",
+      "group": "宝箱筛选",
+      "default": true
+    },
+    {
+      "key": "show_dyn_egg_r4",
+      "type": "checkbox",
+      "label": "随机 · 珍贵(R4)蛋（灼华/炽炎/宝蓝/绒雪/风翼/雷光）",
+      "group": "奇波蛋筛选",
+      "default": true
+    },
+    {
+      "key": "show_dyn_egg_rare",
+      "type": "checkbox",
+      "label": "随机 · 稀有蛋（恩赞/丰壤稀有）",
+      "group": "奇波蛋筛选",
+      "default": true
+    },
+    {
+      "key": "show_dyn_egg_normal",
+      "type": "checkbox",
+      "label": "随机 · 普通奇波蛋",
+      "group": "奇波蛋筛选",
+      "default": false
+    },
+    {
+      "key": "show_fixed_egg_rare",
+      "type": "checkbox",
+      "label": "固定 · 稀有/特殊固定蛋",
+      "group": "奇波蛋筛选",
+      "default": true
+    },
+    {
+      "key": "show_fixed_egg_normal",
+      "type": "checkbox",
+      "label": "固定 · 普通品种蛋",
+      "group": "奇波蛋筛选",
+      "default": false
+    },
+    {
+      "key": "show_dyn_egg_elem",
+      "type": "checkbox",
+      "label": "元素蛋总开关（取消可一键全关）",
+      "group": "元素普通奇波蛋（一键总开关 + 单独选择）",
+      "default": true
+    },
+    {
+      "key": "show_elem_huo",
+      "type": "checkbox",
+      "label": "火蛋",
+      "group": "元素普通奇波蛋（一键总开关 + 单独选择）",
+      "default": true
+    },
+    {
+      "key": "show_elem_shui",
+      "type": "checkbox",
+      "label": "水蛋",
+      "group": "元素普通奇波蛋（一键总开关 + 单独选择）",
+      "default": true
+    },
+    {
+      "key": "show_elem_bing",
+      "type": "checkbox",
+      "label": "冰蛋",
+      "group": "元素普通奇波蛋（一键总开关 + 单独选择）",
+      "default": true
+    },
+    {
+      "key": "show_elem_feng",
+      "type": "checkbox",
+      "label": "风蛋",
+      "group": "元素普通奇波蛋（一键总开关 + 单独选择）",
+      "default": true
+    },
+    {
+      "key": "show_elem_mu",
+      "type": "checkbox",
+      "label": "木蛋",
+      "group": "元素普通奇波蛋（一键总开关 + 单独选择）",
+      "default": true
+    },
+    {
+      "key": "show_elem_di",
+      "type": "checkbox",
+      "label": "地蛋",
+      "group": "元素普通奇波蛋（一键总开关 + 单独选择）",
+      "default": true
+    },
+    {
+      "key": "show_elem_lei",
+      "type": "checkbox",
+      "label": "雷蛋",
+      "group": "元素普通奇波蛋（一键总开关 + 单独选择）",
+      "default": true
+    },
+    {
+      "key": "show_elem_guang",
+      "type": "checkbox",
+      "label": "光蛋",
+      "group": "元素普通奇波蛋（一键总开关 + 单独选择）",
+      "default": true
+    },
+    {
+      "key": "show_elem_an",
+      "type": "checkbox",
+      "label": "暗蛋",
+      "group": "元素普通奇波蛋（一键总开关 + 单独选择）",
+      "default": true
+    },
+    {
+      "key": "show_bigmap",
+      "type": "checkbox",
+      "label": "大地图标点",
+      "group": "地图与 HUD",
+      "default": true
+    },
+    {
+      "key": "show_minimap",
+      "type": "checkbox",
+      "label": "小地图标点",
+      "group": "地图与 HUD",
+      "default": true
+    },
+    {
+      "key": "show_minimap_route",
+      "type": "checkbox",
+      "label": "小地图显示推荐路线",
+      "group": "地图与 HUD",
+      "default": true
+    },
+    {
+      "key": "show_hud",
+      "type": "checkbox",
+      "label": "3D 雷达 HUD",
+      "group": "地图与 HUD",
+      "default": true
+    },
+    {
+      "key": "hud_chest_compact",
+      "type": "checkbox",
+      "label": "3D 宝箱仅显距离",
+      "group": "地图与 HUD",
+      "default": false
+    },
+    {
+      "key": "bigmap_scale_pct",
+      "type": "integer",
+      "label": "大地图图标缩放（%）",
+      "group": "地图与 HUD",
+      "min": 50,
+      "max": 250,
+      "step": 5,
+      "default": 100
+    },
+    {
+      "key": "minimap_scale_pct",
+      "type": "integer",
+      "label": "小地图图标缩放（%）",
+      "group": "地图与 HUD",
+      "min": 50,
+      "max": 250,
+      "step": 5,
+      "default": 100
+    },
+    {
+      "key": "hud_scale_pct",
+      "type": "integer",
+      "label": "3D HUD 缩放（%）",
+      "group": "地图与 HUD",
+      "min": 50,
+      "max": 250,
+      "step": 5,
+      "default": 100
+    },
+    {
+      "key": "hud_nearest_count",
+      "type": "integer",
+      "label": "3D 显示个数上限",
+      "group": "地图与 HUD",
+      "min": 1,
+      "max": 16,
+      "step": 1,
+      "default": 8
+    },
+    {
+      "key": "ui_opacity",
+      "type": "number",
+      "label": "图标统一透明度",
+      "group": "地图与 HUD",
+      "min": 0.15,
+      "max": 1.0,
+      "step": 0.05,
+      "default": 0.92
+    }
+  ]
+}

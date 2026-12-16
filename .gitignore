@@ -1,0 +1,12 @@
+# Packaged release artifacts (upload to GitHub Releases instead of committing)
+dist/
+*.zip
+
+# Local runtime / user config / editor files
+*.ini.bak
+*.bak
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+__pycache__/
