@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.0.10] - 2026-12-17
+
+### Changed
+- **移除特殊奇波追踪与 HUD 模块**：因服务端 AOI 下发机制限制（重进地图后远处未加载区块不含特殊奇波数据），本雷达回归专注**全图真宝箱/宝箱怪、随机/固定/分元素奇波蛋与自动路线规划**，不再读取或修改 `SpecialMonsterHudManager`，与 `kibo.hudrange` 等独立特殊奇波 Mod 完全解耦、零冲突。
+- 同步精简 `icons_str.lua`、`config.ui.json` 与状态栏显示。
+
 ## [v1.0.5] - 2026-12-17 (Pre-release)
 
 ### 改进与修复

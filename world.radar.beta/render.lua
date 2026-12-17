@@ -88,7 +88,6 @@ local CAT_PRIO = {
   chest_daily      = 70,
   chest_holy       = 80,
   dyn_egg_r4       = 90,
-  special_kibo     = 100,
 }
 
 -- Egg spawner metadata: name, tier (r4/rare/elem/normal), icon
@@ -234,7 +233,6 @@ end
 
 local state = {
   visible = true,
-  showSpecialKibo = true,
   alwaysShowPriority = true,
   showChestDaily = true,
   showChestMimic = true,
@@ -308,7 +306,6 @@ local state = {
   stackGroupResolved = false,
 
   worldItems = {},
-  kiboItems = {},
   filteredItems = {},
   routeItems = {},
   routeCount = 0,
@@ -321,7 +318,6 @@ local state = {
   postTpSettleAt = nil,
   cachedHud = {},
 
-  kiboCount = 0,
   chestCount = 0,
   dailyChestCount = 0,
   mimicCount = 0,
@@ -385,7 +381,6 @@ end
 local function buildSprites()
   if not state.colors then
     state.colors = {
-      special_kibo     = U.Color(1.00, 0.42, 0.92, 1.0),
       chest_daily      = U.Color(0.86, 0.58, 1.00, 1.0),
       chest_mimic      = U.Color(1.00, 0.45, 0.36, 1.0),
       chest_holy       = U.Color(1.00, 0.88, 0.28, 1.0),
@@ -430,7 +425,6 @@ local function buildSprites()
   end
   local ic = __MY_RADAR_ICONS or {}
   local keys = {
-    'special_kibo', 'special_kibo_qmark',
     'chest_daily', 'chest_mimic', 'chest_holy', 'chest_gold', 'chest_iron', 'chest_wood',
     'egg_normal', 'egg_rare', 'egg_mystery',
     'egg_huo', 'egg_shui', 'egg_bing', 'egg_feng', 'egg_mu', 'egg_di', 'egg_lei', 'egg_guang', 'egg_an',
@@ -439,8 +433,7 @@ local function buildSprites()
   }
   for _, k in ipairs(keys) do
     local fr, fg, fb = 0.85, 0.85, 0.95
-    if k == 'special_kibo' then fr, fg, fb = 1.0, 0.35, 0.88
-    elseif k:find('r4') or k == 'egg_mystery' or k == 'chest_holy' then fr, fg, fb = 1.0, 0.84, 0.22
+    if k:find('r4') or k == 'egg_mystery' or k == 'chest_holy' then fr, fg, fb = 1.0, 0.84, 0.22
     elseif k == 'chest_daily' or k == 'egg_rare' then fr, fg, fb = 0.82, 0.52, 1.0 end
     state.sprites[k] = loadPngSprite(ic[k], fr, fg, fb)
   end
@@ -539,8 +532,7 @@ end
 
 local function isItemEnabled(it)
   local cat = it.cat
-  if cat == 'special_kibo' then return state.showSpecialKibo
-  elseif cat == 'chest_daily' then return state.showChestDaily
+  if cat == 'chest_daily' then return state.showChestDaily
   elseif cat == 'chest_mimic' then return state.showChestMimic
   elseif cat == 'chest_holy' then return state.showChestHoly
   elseif cat == 'chest_gold' then return state.showChestGold
@@ -571,8 +563,7 @@ end
 
 local function isRouteEligible(it)
   local cat = it.cat
-  if cat == 'special_kibo' then return true
-  elseif cat == 'chest_daily' or cat == 'chest_mimic' then return state.routeIncludeDaily
+  if cat == 'chest_daily' or cat == 'chest_mimic' then return state.routeIncludeDaily
   elseif it.kind == 'dyn_egg' or it.kind == 'fixed_egg' then return state.routeIncludeEggs
   elseif it.kind == 'chest' then return state.routeIncludePerm
   end
@@ -669,9 +660,8 @@ local function rebuildRoute(px, pz)
       for i = 1, n do
         if not used[i] then
           local it = cands[i]
-          if step ~= 1 or (not hasNoTp) or (not targetNeedsTp(it)) or it.cat == 'special_kibo' then
+          if step ~= 1 or (not hasNoTp) or (not targetNeedsTp(it)) then
             local d = dist2D(cx, cz, it.x, it.z)
-            if it.cat == 'special_kibo' then d = d * 0.25 end
             if d < bestD then bestD = d; bestI = i end
           end
         end
@@ -783,12 +773,6 @@ local function rebuildFiltered(forceDirty)
       idParts[#idParts + 1] = tostring(it.id)
     end
   end
-  if state.showSpecialKibo then
-    for _, it in ipairs(state.kiboItems) do
-      out[#out + 1] = it
-      idParts[#idParts + 1] = 'k' .. tostring(it.id)
-    end
-  end
   state.filteredItems = out
   state.visibleTotal = #out
   local sig = tostring(state.curMapId or 0) .. ':' .. tostring(state.routeEnabled) .. ':' .. tostring(state.showMiniMapRoute) .. ':' .. tostring(state.bigMapLabels) .. ':' .. table.concat(idParts, ',')
@@ -801,224 +785,6 @@ local function rebuildFiltered(forceDirty)
   end
 end
 
--- ============================================================
--- 1A. SPECIAL KIBO RECEIVER (FED BY HOST-SIDE C# REFLECTION)
--- ============================================================
-state.lastKiboScan = -10
-state.kiboSeen = {}
-state.lastKiboMap = 0
-state.lastKiboSig = ''
-state.kiboMemLoaded = false
-state.kiboMem = {}
-
-local function getKiboMemPath()
-  local ok, base = pcall(function() return U.Application.persistentDataPath end)
-  if ok and type(base) == 'string' and #base > 0 then
-    return base .. '/world_radar_kibo_mem.txt'
-  end
-  return nil
-end
-
-local function loadKiboMem()
-  if state.kiboMemLoaded then return end
-  state.kiboMemLoaded = true
-  local path = getKiboMemPath()
-  if not path then return end
-  pcall(function()
-    local f = io.open(path, 'r')
-    if not f then return end
-    local nowSec = os.time()
-    for line in f:lines() do
-      local m, wid, x, y, z, iv, nrt, ts = line:match('^(%d+)|(%d+)|([%-%d%.]+)|([%-%d%.]+)|([%-%d%.]+)|(%d+)|(%d+)|(%d+)$')
-      if m and wid then
-        m, wid = tonumber(m), tonumber(wid)
-        x, y, z = tonumber(x), tonumber(y), tonumber(z)
-        iv, nrt, ts = (tonumber(iv) == 1), tonumber(nrt) or 0, tonumber(ts) or 0
-        local expired = (nrt > 0 and nowSec >= nrt) or (nrt == 0 and nowSec - ts > 21600)
-        if not expired then
-          state.kiboMem[m] = state.kiboMem[m] or {}
-          state.kiboMem[m][wid] = { wid = wid, x = x, y = y, z = z, isVariant = iv, nrt = nrt, ts = ts, missNear = 0 }
-        end
-      end
-    end
-    f:close()
-  end)
-end
-
-local function saveKiboMem()
-  local path = getKiboMemPath()
-  if not path then return end
-  pcall(function()
-    local lines = {}
-    for m, bucket in pairs(state.kiboMem) do
-      for wid, rec in pairs(bucket) do
-        lines[#lines + 1] = string.format('%d|%d|%.2f|%.2f|%.2f|%d|%d|%d',
-          m, wid, rec.x or 0, rec.y or 0, rec.z or 0, rec.isVariant and 1 or 0, rec.nrt or 0, rec.ts or 0)
-      end
-    end
-    local f = io.open(path, 'w')
-    if f then
-      f:write(table.concat(lines, '\n') .. (#lines > 0 and '\n' or ''))
-      f:close()
-    end
-  end)
-end
-
-local function refreshSpecialKibos(now, curMap)
-  if now - (state.lastKiboScan or -10) < 1.0 then return end
-  state.lastKiboScan = now
-  loadKiboMem()
-  if curMap ~= state.lastKiboMap then
-    state.lastKiboMap = curMap
-    state.kiboSeen = {}
-  end
-  local liveByWid = {}
-  local newSeen = {}
-  local srvData = nil
-  local memDirty = false
-  local nowSec = os.time()
-  pcall(function()
-    local sm = World and World.SpecialMonsterHudManager
-    if not sm then return end
-    local outerSq = tonumber(getMemberFast(sm, 'm_MainScreenOuterDistanceSqr'))
-    if outerSq and outerSq > 0 then
-      state.nativeKiboOuterDist = math.sqrt(outerSq) + 8.0
-    end
-    local smap = World and World.service and World.service.map
-    local mServer = smap and getMemberFast(smap, 'm_Server')
-    srvData = mServer and getMemberFast(mServer, 'm_ObjectServerDatas')
-    local tips = getMemberFast(sm, 'm_MainScreenTipsTargets')
-    if not tips then return end
-    local it = tips:GetEnumerator()
-    while it:MoveNext() do
-      local v = it.Current.Value
-      if v ~= nil then
-        local wid = tonumber(v.WorldMapId)
-        local rp2 = v.RefreshPosition
-        if wid and rp2 then
-          local rx, ry, rz = tonumber(rp2.x) or 0, tonumber(rp2.y) or 0, tonumber(rp2.z) or 0
-          if rx ~= 0 or rz ~= 0 then
-            local stStr = ''
-            pcall(function() stStr = tostring(v.State or '') end)
-            local nativeShown = (stStr ~= '' and not stStr:find('Outside', 1, true))
-            local isVariant = false
-            local nrt = 0
-            if srvData then
-              pcall(function()
-                local sd = srvData[wid]
-                if sd then
-                  nrt = tonumber(sd.nextRefreshTime) or 0
-                  local sync = getMemberFast(sd, '_syncData')
-                  if sync then
-                    local st = tonumber(getMemberFast(sync, '<SpecialType>k__BackingField')) or 0
-                    local cid = tonumber(getMemberFast(sync, '<ColorfulId>k__BackingField')) or 0
-                    if st > 0 or cid > 0 then isVariant = true end
-                  end
-                end
-              end)
-            end
-            local cnt = (state.kiboSeen[wid] or 0) + 1
-            newSeen[wid] = cnt
-            if cnt >= 2 then
-              liveByWid[wid] = { wid = wid, x = rx, y = ry, z = rz, nativeShown = nativeShown, isVariant = isVariant }
-              if curMap > 0 then
-                state.kiboMem[curMap] = state.kiboMem[curMap] or {}
-                local prev = state.kiboMem[curMap][wid]
-                if (not prev) or math.abs(prev.x - rx) > 1.0 or math.abs(prev.z - rz) > 1.0 or prev.isVariant ~= isVariant or prev.nrt ~= nrt then
-                  memDirty = true
-                end
-                state.kiboMem[curMap][wid] = { wid = wid, x = rx, y = ry, z = rz, isVariant = isVariant, nrt = nrt, ts = nowSec, missNear = 0 }
-              end
-            end
-          end
-        end
-      end
-    end
-  end)
-  state.kiboSeen = newSeen
-
-  -- Merge persistent memory for current map (survives map re-entry when server hasn't pushed distant AOI yet)
-  local confirmed = {}
-  for wid, k in pairs(liveByWid) do
-    confirmed[#confirmed + 1] = k
-  end
-  if curMap > 0 and state.kiboMem[curMap] then
-    local px, py, pz = getPlayerPos()
-    local toDel = {}
-    for wid, rec in pairs(state.kiboMem[curMap]) do
-      if not liveByWid[wid] then
-        local dead = (rec.nrt > 0 and nowSec >= rec.nrt) or (rec.nrt == 0 and nowSec - (rec.ts or 0) > 21600)
-        if (not dead) and srvData then
-          pcall(function()
-            local sd = srvData[wid]
-            if sd and (sd.complete == true or sd.active == false) then dead = true end
-          end)
-        end
-        if (not dead) and px and pz then
-          local d = dist2D(px, pz, rec.x, rec.z)
-          if d < 40.0 then
-            rec.missNear = (rec.missNear or 0) + 1
-            if rec.missNear >= 3 then dead = true end
-          else
-            rec.missNear = 0
-          end
-        end
-        if dead then
-          toDel[#toDel + 1] = wid
-        else
-          confirmed[#confirmed + 1] = { wid = wid, x = rec.x, y = rec.y, z = rec.z, nativeShown = false, isVariant = rec.isVariant }
-        end
-      end
-    end
-    for i = 1, #toDel do
-      state.kiboMem[curMap][toDel[i]] = nil
-      memDirty = true
-    end
-  end
-  if memDirty then saveKiboMem() end
-
-  table.sort(confirmed, function(a, b) return a.wid < b.wid end)
-  local parts = {}
-  for i = 1, #confirmed do
-    local k = confirmed[i]
-    parts[i] = string.format('%d:%.1f:%.1f:%d:%d', k.wid, k.x, k.z, k.nativeShown and 1 or 0, k.isVariant and 1 or 0)
-  end
-  local sig = tostring(curMap) .. '|' .. table.concat(parts, ';')
-  if sig ~= state.lastKiboSig then
-    state.lastKiboSig = sig
-    state.setSpecialKibos(confirmed, curMap)
-    state.lastRouteTick = -10
-  end
-end
-
-function state.setSpecialKibos(list, mapId)
-  local mid = (type(mapId) == 'number' and mapId > 0) and mapId or (state.curMapId or 0)
-  local out = {}
-  if type(list) == 'table' then
-    for i = 1, #list do
-      local k = list[i]
-      if k and k.wid and k.x and k.z then
-        local mx, my = worldToMap(mid, k.x, k.z)
-        out[#out + 1] = {
-          id = -1000000 - k.wid,
-          wid = k.wid,
-          x = k.x, y = k.y or 0, z = k.z,
-          mx = mx, my = my, map = mid,
-          kind = 'kibo',
-          cat = 'special_kibo',
-          icon = k.isVariant and 'special_kibo' or 'special_kibo_qmark',
-          name = '特殊奇波',
-          prio = CAT_PRIO.special_kibo,
-          isPrio = true,
-          nativeShown = k.nativeShown == true,
-        }
-      end
-    end
-  end
-  state.kiboItems = out
-  state.kiboCount = #out
-  rebuildFiltered()
-end
 
 -- ============================================================
 -- 1B. ZERO-AOI FULL-MAP SCANNER (REAL CHESTS + DYNAMIC/FIXED EGGS)
@@ -1720,8 +1486,7 @@ local function syncMapPins(now, px, pz)
                 local isNext = (nextId ~= nil and it.id == nextId)
                 if isBig and state.bigMapLabels and (it.isPrio or isNext) then
                   local tag
-                  if it.cat == 'special_kibo' then tag = '★' .. (it.name or '特殊奇波')
-                  elseif isNext then tag = '▶下一站'
+                  if isNext then tag = '▶下一站'
                   else tag = '★' .. it.name end
                   if pin.lastTag ~= tag then
                     pin.lbl.text = tag
@@ -2049,7 +1814,6 @@ local function updateRadar()
     state.curMapId = getCurrentMapId() or 0
   end
   local curMap = state.curMapId or 0
-  refreshSpecialKibos(now, curMap)
   refreshWorldData(now, curMap)
 
   if not alive(state.mainCam) or not state.lastCamTick or (now - state.lastCamTick >= 1.0) then
@@ -2111,13 +1875,11 @@ local function updateRadar()
     state.lastLogicTick = now
     local prioCands, normCands = {}, {}
     local nextId = state.routeEnabled and state.routeNextId or nil
-    local nativeKiboRange = state.nativeKiboOuterDist or 43.0
     for _, it in ipairs(state.filteredItems) do
       local dx, dy, dz = it.x - px, it.y - py, it.z - pz
       local dist = math.sqrt(dx * dx + dy * dy + dz * dz)
       local isNext = (nextId ~= nil and it.id == nextId)
-      local hideInNative = (it.cat == 'special_kibo') and (it.nativeShown or dist <= nativeKiboRange)
-      if (not hideInNative) and (dist <= state.hudMaxRange or isNext or (it.cat == 'special_kibo' and state.alwaysShowPriority)) then
+      if dist <= state.hudMaxRange or isNext then
         local row = { it = it, dist = dist, dh = dy, isNext = isNext }
         if isNext or (it.isPrio and state.alwaysShowPriority) then
           prioCands[#prioCands + 1] = row
@@ -2254,7 +2016,6 @@ local function updateRadar()
       local prefix = ''
       if row.isTp then prefix = '★'
       elseif row.isNext then prefix = '▶'
-      elseif it.cat == 'special_kibo' then prefix = '★'
       elseif it.isPrio or it.cat == 'chest_holy' then prefix = '★'
       elseif it.cat == 'dyn_egg_rare' or it.cat == 'chest_daily' or it.cat == 'chest_mimic' or it.cat == 'fixed_egg_rare' then prefix = '◆' end
       local txtStr
@@ -2292,7 +2053,6 @@ end
 
 function state.configure(cfg)
   state.visible            = cfg.visible ~= false
-  state.showSpecialKibo    = cfg.showSpecialKibo ~= false
   state.alwaysShowPriority = cfg.alwaysShowPriority ~= false
   state.showChestDaily     = cfg.showChestDaily ~= false
   state.showChestMimic     = cfg.showChestMimic ~= false

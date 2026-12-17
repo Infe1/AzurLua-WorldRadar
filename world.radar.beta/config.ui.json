@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "title": "全图雷达·独立测试版（免 APmap｜内置导航与分元素蛋）",
-  "description": "完全独立运行，无需 APbetterMap：特殊奇波、真宝箱/宝箱怪、随机/固定/9元素独立奇波蛋；内置大地图与小地图自动路线、传送点引导与视野外边缘追踪。默认 F6 显隐。",
+  "description": "完全独立运行，无需 APbetterMap：真宝箱/宝箱怪、随机/固定/9元素独立奇波蛋；内置大地图与小地图自动路线、传送点引导与视野外边缘追踪。默认 F6 显隐。",
   "fields": [
     {
       "key": "enabled_on_start",
@@ -21,13 +21,6 @@
         "alt": false,
         "shift": false
       }
-    },
-    {
-      "key": "show_special_kibo",
-      "type": "checkbox",
-      "label": "特殊奇波（闪光/异色/稀有）",
-      "group": "核心与路线",
-      "default": true
     },
     {
       "key": "route_enabled",
