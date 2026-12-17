@@ -895,7 +895,7 @@ function state.setSpecialKibos(list, mapId)
           kind = 'kibo',
           cat = 'special_kibo',
           icon = k.isVariant and 'special_kibo' or 'special_kibo_qmark',
-          name = k.isVariant and '异色奇波' or '特殊奇波',
+          name = '特殊奇波',
           prio = CAT_PRIO.special_kibo,
           isPrio = true,
           nativeShown = k.nativeShown == true,
