@@ -430,7 +430,7 @@ local function buildSprites()
   end
   local ic = __MY_RADAR_ICONS or {}
   local keys = {
-    'special_kibo',
+    'special_kibo', 'special_kibo_qmark',
     'chest_daily', 'chest_mimic', 'chest_holy', 'chest_gold', 'chest_iron', 'chest_wood',
     'egg_normal', 'egg_rare', 'egg_mystery',
     'egg_huo', 'egg_shui', 'egg_bing', 'egg_feng', 'egg_mu', 'egg_di', 'egg_lei', 'egg_guang', 'egg_an',
@@ -461,20 +461,6 @@ end
 
 local function getSprite(key)
   buildSprites()
-  if key == 'special_kibo' then
-    if alive(state.nativeSpecialKiboSprite) then
-      return state.nativeSpecialKiboSprite
-    end
-    local now = U.Time.realtimeSinceStartupAsDouble
-    if not state.lastNativeSpTry or (now - state.lastNativeSpTry >= 5.0) then
-      state.lastNativeSpTry = now
-      local nsp = findNativeSprite('tex_icon_mapnode_specialqibo')
-      if alive(nsp) then
-        state.nativeSpecialKiboSprite = nsp
-        return nsp
-      end
-    end
-  end
   return state.sprites[key] or state.sprites.egg_normal
 end
 
@@ -841,6 +827,9 @@ local function refreshSpecialKibos(now, curMap)
     end
     local tips = getMemberFast(sm, 'm_MainScreenTipsTargets')
     if not tips then return end
+    local smap = World and World.service and World.service.map
+    local mServer = smap and getMemberFast(smap, 'm_Server')
+    local srvData = mServer and getMemberFast(mServer, 'm_ObjectServerDatas')
     local it = tips:GetEnumerator()
     while it:MoveNext() do
       local v = it.Current.Value
@@ -853,10 +842,22 @@ local function refreshSpecialKibos(now, curMap)
             local stStr = ''
             pcall(function() stStr = tostring(v.State or '') end)
             local nativeShown = (stStr ~= '' and not stStr:find('Outside', 1, true))
+            local isVariant = false
+            if srvData then
+              pcall(function()
+                local sd = srvData[wid]
+                local sync = sd and getMemberFast(sd, '_syncData')
+                if sync then
+                  local st = tonumber(getMemberFast(sync, '<SpecialType>k__BackingField')) or 0
+                  local cid = tonumber(getMemberFast(sync, '<ColorfulId>k__BackingField')) or 0
+                  if st > 0 or cid > 0 then isVariant = true end
+                end
+              end)
+            end
             local cnt = (state.kiboSeen[wid] or 0) + 1
             newSeen[wid] = cnt
             if cnt >= 2 then
-              confirmed[#confirmed + 1] = { wid = wid, x = rx, y = ry, z = rz, nativeShown = nativeShown }
+              confirmed[#confirmed + 1] = { wid = wid, x = rx, y = ry, z = rz, nativeShown = nativeShown, isVariant = isVariant }
             end
           end
         end
@@ -868,7 +869,7 @@ local function refreshSpecialKibos(now, curMap)
   local parts = {}
   for i = 1, #confirmed do
     local k = confirmed[i]
-    parts[i] = string.format('%d:%.1f:%.1f:%d', k.wid, k.x, k.z, k.nativeShown and 1 or 0)
+    parts[i] = string.format('%d:%.1f:%.1f:%d:%d', k.wid, k.x, k.z, k.nativeShown and 1 or 0, k.isVariant and 1 or 0)
   end
   local sig = tostring(curMap) .. '|' .. table.concat(parts, ';')
   if sig ~= state.lastKiboSig then
@@ -893,8 +894,8 @@ function state.setSpecialKibos(list, mapId)
           mx = mx, my = my, map = mid,
           kind = 'kibo',
           cat = 'special_kibo',
-          icon = 'special_kibo',
-          name = '特殊奇波',
+          icon = k.isVariant and 'special_kibo' or 'special_kibo_qmark',
+          name = k.isVariant and '异色奇波' or '特殊奇波',
           prio = CAT_PRIO.special_kibo,
           isPrio = true,
           nativeShown = k.nativeShown == true,
@@ -1607,7 +1608,7 @@ local function syncMapPins(now, px, pz)
                 local isNext = (nextId ~= nil and it.id == nextId)
                 if isBig and state.bigMapLabels and (it.isPrio or isNext) then
                   local tag
-                  if it.cat == 'special_kibo' then tag = '★特殊奇波'
+                  if it.cat == 'special_kibo' then tag = '★' .. (it.name or '特殊奇波')
                   elseif isNext then tag = '▶下一站'
                   else tag = '★' .. it.name end
                   if pin.lastTag ~= tag then

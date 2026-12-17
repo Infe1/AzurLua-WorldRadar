@@ -12,7 +12,7 @@
 > **Educational and research purposes only. Unofficial project; use at your own risk. No warranty or liability to the fullest extent permitted by applicable law.** 完整条款见 [DISCLAIMER.md](DISCLAIMER.md)。
 
 > [!NOTE]
-> **当前为预发布测试版（Pre-release `v1.0.6`）**：完全独立运行，无需外部地图工具（免 APbetterMap / 无需后台脚本）。运行前置依赖 **AzurLua Mod Loader (`api=azlua1`)**；由于上游 AzurLua 仓库目前可能不可访问，请自行确保本地已有可用的 AzurLuaModLoader 环境。
+> **当前为预发布测试版（Pre-release `v1.0.7`）**：完全独立运行，无需外部地图工具（免 APbetterMap / 无需后台脚本）。运行前置依赖 **AzurLua Mod Loader (`api=azlua1`)**；由于上游 AzurLua 仓库目前可能不可访问，请自行确保本地已有可用的 AzurLuaModLoader 环境。
 
 ---
 
@@ -35,7 +35,7 @@
 ## 安装与使用
 
 1. 确保本地已安装可用的 **AzurLua Mod Loader**（支持 `api=azlua1`）。
-2. 前往本仓库 **Releases** 下载最新预发布包 `world.radar.beta-v1.0.6.zip`（建议核对 `SHA256SUMS.txt`）。
+2. 前往本仓库 **Releases** 下载最新预发布包 `world.radar.beta-v1.0.7.zip`（建议核对 `SHA256SUMS.txt`）。
 3. 打开 **AzurLua Mod Manager**，点击 **导入 Lua 模组** 并选择下载的 ZIP（导入后默认关闭）。
 4. 勾选启用 **全图雷达·独立测试版**；如之前启用过旧版雷达模组（如 `world.radar` / `my.radar` / `chest.radar` / `egg.radar`），建议先关闭避免图标重叠。
 5. 进入游戏大世界后即可生效，默认按 **`F6`** 显隐雷达（可在配置面板中一键重绑）。
