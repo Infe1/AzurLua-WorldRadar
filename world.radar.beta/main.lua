@@ -8,6 +8,42 @@ local cachedFocused = true
 local checkToggleKey = hotkey.new()
 
 local TIPS_MIN_FRAMES = 2
+local NATIVE_KIBO_RANGE_SQ = 25000000.0 -- 5000m^2 full-map native special Kibo HUD
+local nativeHudRecords = {}
+
+local function syncNativeKiboHudRange(g, enable)
+  if not g then return end
+  if not worldType then
+    local ok, wt = pcall(g.find, 'Lens.Gameplay.Modules.Azur', 'AzurWorld')
+    if ok and wt then worldType = wt else return end
+  end
+  local ok1, sm = pcall(g.invoke, worldType, 'get_SpecialMonsterHudManager', {})
+  if not ok1 or not sm then return end
+  local okh, h = pcall(g.invoke, sm, 'GetHashCode', {})
+  local key = (okh and type(h) == 'number') and h or tostring(sm)
+  local rec = nativeHudRecords[key]
+  if not rec then
+    local okr, orig = pcall(g.get, sm, 'm_MainScreenOuterDistanceSqr')
+    if not okr or type(orig) ~= 'number' then return end
+    rec = { obj = sm, orig = orig }
+    nativeHudRecords[key] = rec
+  end
+  local target = enable and NATIVE_KIBO_RANGE_SQ or rec.orig
+  local okc, cur = pcall(g.get, sm, 'm_MainScreenOuterDistanceSqr')
+  if okc and type(cur) == 'number' and math.abs(cur - target) > 1.0 then
+    pcall(g.set, sm, 'm_MainScreenOuterDistanceSqr', target)
+  end
+end
+
+local function restoreNativeKiboHudRange(g)
+  if not g then return end
+  for _, rec in pairs(nativeHudRecords) do
+    if rec and rec.obj and type(rec.orig) == 'number' then
+      pcall(g.set, rec.obj, 'm_MainScreenOuterDistanceSqr', rec.orig)
+    end
+  end
+  nativeHudRecords = {}
+end
 local kiboSeen = {}
 local lastKiboMap = 0
 
@@ -237,6 +273,8 @@ function mod.on_tick(ctx, dt)
   if ok and rows then
     cachedFocused = (rows[11] ~= false)
     local curMap = tonumber(rows[9]) or 0
+    -- Persist full-map (5000m) native special Kibo HUD range (auto-restored on hide/off/stop)
+    pcall(syncNativeKiboHudRange, ctx.game, (vis ~= false) and (cfg.showSpecialKibo ~= false))
     -- Special Kibos are now scanned natively inside render.lua (refreshSpecialKibos)
     if false and kiboElapsed >= 0.80 then
       kiboElapsed = 0
@@ -268,6 +306,7 @@ function mod.on_tick(ctx, dt)
 end
 
 function mod.on_stop(ctx)
+  pcall(restoreNativeKiboHudRange, ctx.game)
   if environment then
     pcall(execute, ctx, 'local s=__AZURLUA_WORLD_RADAR_BETA;if s then s.dispose() end')
     environment = nil

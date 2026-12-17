@@ -446,8 +446,35 @@ local function buildSprites()
   end
 end
 
+local function findNativeSprite(name)
+  local ok, found = pcall(function()
+    local arr = U.Resources.FindObjectsOfTypeAll(typeof(U.Sprite))
+    if not arr then return nil end
+    for i = 0, arr.Length - 1 do
+      local sp = arr[i]
+      if sp ~= nil and sp.name == name then return sp end
+    end
+    return nil
+  end)
+  return (ok and alive(found)) and found or nil
+end
+
 local function getSprite(key)
   buildSprites()
+  if key == 'special_kibo' then
+    if alive(state.nativeSpecialKiboSprite) then
+      return state.nativeSpecialKiboSprite
+    end
+    local now = U.Time.realtimeSinceStartupAsDouble
+    if not state.lastNativeSpTry or (now - state.lastNativeSpTry >= 5.0) then
+      state.lastNativeSpTry = now
+      local nsp = findNativeSprite('tex_icon_mapnode_specialqibo')
+      if alive(nsp) then
+        state.nativeSpecialKiboSprite = nsp
+        return nsp
+      end
+    end
+  end
   return state.sprites[key] or state.sprites.egg_normal
 end
 
@@ -1580,7 +1607,7 @@ local function syncMapPins(now, px, pz)
                 local isNext = (nextId ~= nil and it.id == nextId)
                 if isBig and state.bigMapLabels and (it.isPrio or isNext) then
                   local tag
-                  if it.cat == 'special_kibo' then tag = '✦特殊奇波'
+                  if it.cat == 'special_kibo' then tag = '★特殊奇波'
                   elseif isNext then tag = '▶下一站'
                   else tag = '★' .. it.name end
                   if pin.lastTag ~= tag then
@@ -2114,7 +2141,7 @@ local function updateRadar()
       local prefix = ''
       if row.isTp then prefix = '★'
       elseif row.isNext then prefix = '▶'
-      elseif it.cat == 'special_kibo' then prefix = '✦'
+      elseif it.cat == 'special_kibo' then prefix = '★'
       elseif it.isPrio or it.cat == 'chest_holy' then prefix = '★'
       elseif it.cat == 'dyn_egg_rare' or it.cat == 'chest_daily' or it.cat == 'chest_mimic' or it.cat == 'fixed_egg_rare' then prefix = '◆' end
       local txtStr
