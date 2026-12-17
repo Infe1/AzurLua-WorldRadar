@@ -446,8 +446,35 @@ local function buildSprites()
   end
 end
 
+local function findNativeSprite(name)
+  local ok, found = pcall(function()
+    local arr = U.Resources.FindObjectsOfTypeAll(typeof(U.Sprite))
+    if not arr then return nil end
+    for i = 0, arr.Length - 1 do
+      local sp = arr[i]
+      if sp ~= nil and sp.name == name then return sp end
+    end
+    return nil
+  end)
+  return (ok and alive(found)) and found or nil
+end
+
 local function getSprite(key)
   buildSprites()
+  if key == 'special_kibo' then
+    if alive(state.nativeSpecialKiboSprite) then
+      return state.nativeSpecialKiboSprite
+    end
+    local now = U.Time.realtimeSinceStartupAsDouble
+    if not state.lastNativeSpTry or (now - state.lastNativeSpTry >= 5.0) then
+      state.lastNativeSpTry = now
+      local nsp = findNativeSprite('tex_icon_mapnode_specialqibo')
+      if alive(nsp) then
+        state.nativeSpecialKiboSprite = nsp
+        return nsp
+      end
+    end
+  end
   return state.sprites[key] or state.sprites.egg_normal
 end
 
