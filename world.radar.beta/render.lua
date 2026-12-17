@@ -446,35 +446,8 @@ local function buildSprites()
   end
 end
 
-local function findNativeSprite(name)
-  local ok, found = pcall(function()
-    local arr = U.Resources.FindObjectsOfTypeAll(typeof(U.Sprite))
-    if not arr then return nil end
-    for i = 0, arr.Length - 1 do
-      local sp = arr[i]
-      if sp ~= nil and sp.name == name then return sp end
-    end
-    return nil
-  end)
-  return (ok and alive(found)) and found or nil
-end
-
 local function getSprite(key)
   buildSprites()
-  if key == 'special_kibo' then
-    if alive(state.nativeSpecialKiboSprite) then
-      return state.nativeSpecialKiboSprite
-    end
-    local now = U.Time.realtimeSinceStartupAsDouble
-    if not state.lastNativeSpTry or (now - state.lastNativeSpTry >= 5.0) then
-      state.lastNativeSpTry = now
-      local nsp = findNativeSprite('tex_icon_mapnode_specialqibo')
-      if alive(nsp) then
-        state.nativeSpecialKiboSprite = nsp
-        return nsp
-      end
-    end
-  end
   return state.sprites[key] or state.sprites.egg_normal
 end
 
@@ -835,6 +808,10 @@ local function refreshSpecialKibos(now, curMap)
   pcall(function()
     local sm = World and World.SpecialMonsterHudManager
     if not sm then return end
+    local outerSq = tonumber(getMemberFast(sm, 'm_MainScreenOuterDistanceSqr'))
+    if outerSq and outerSq > 0 then
+      state.nativeKiboOuterDist = math.sqrt(outerSq) + 8.0
+    end
     local tips = getMemberFast(sm, 'm_MainScreenTipsTargets')
     if not tips then return end
     local it = tips:GetEnumerator()
@@ -846,10 +823,13 @@ local function refreshSpecialKibos(now, curMap)
         if wid and rp2 then
           local rx, ry, rz = tonumber(rp2.x) or 0, tonumber(rp2.y) or 0, tonumber(rp2.z) or 0
           if rx ~= 0 or rz ~= 0 then
+            local stStr = ''
+            pcall(function() stStr = tostring(v.State or '') end)
+            local nativeShown = (stStr ~= '' and not stStr:find('Outside', 1, true))
             local cnt = (state.kiboSeen[wid] or 0) + 1
             newSeen[wid] = cnt
             if cnt >= 2 then
-              confirmed[#confirmed + 1] = { wid = wid, x = rx, y = ry, z = rz }
+              confirmed[#confirmed + 1] = { wid = wid, x = rx, y = ry, z = rz, nativeShown = nativeShown }
             end
           end
         end
@@ -861,7 +841,7 @@ local function refreshSpecialKibos(now, curMap)
   local parts = {}
   for i = 1, #confirmed do
     local k = confirmed[i]
-    parts[i] = string.format('%d:%.1f:%.1f', k.wid, k.x, k.z)
+    parts[i] = string.format('%d:%.1f:%.1f:%d', k.wid, k.x, k.z, k.nativeShown and 1 or 0)
   end
   local sig = tostring(curMap) .. '|' .. table.concat(parts, ';')
   if sig ~= state.lastKiboSig then
@@ -890,6 +870,7 @@ function state.setSpecialKibos(list, mapId)
           name = '特殊奇波',
           prio = CAT_PRIO.special_kibo,
           isPrio = true,
+          nativeShown = k.nativeShown == true,
         }
       end
     end
@@ -1990,11 +1971,13 @@ local function updateRadar()
     state.lastLogicTick = now
     local prioCands, normCands = {}, {}
     local nextId = state.routeEnabled and state.routeNextId or nil
+    local nativeKiboRange = state.nativeKiboOuterDist or 43.0
     for _, it in ipairs(state.filteredItems) do
       local dx, dy, dz = it.x - px, it.y - py, it.z - pz
       local dist = math.sqrt(dx * dx + dy * dy + dz * dz)
       local isNext = (nextId ~= nil and it.id == nextId)
-      if dist <= state.hudMaxRange or isNext or (it.cat == 'special_kibo' and state.alwaysShowPriority) then
+      local hideInNative = (it.cat == 'special_kibo') and (it.nativeShown or dist <= nativeKiboRange)
+      if (not hideInNative) and (dist <= state.hudMaxRange or isNext or (it.cat == 'special_kibo' and state.alwaysShowPriority)) then
         local row = { it = it, dist = dist, dh = dy, isNext = isNext }
         if isNext or (it.isPrio and state.alwaysShowPriority) then
           prioCands[#prioCands + 1] = row
