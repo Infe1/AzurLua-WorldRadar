@@ -808,16 +808,75 @@ state.lastKiboScan = -10
 state.kiboSeen = {}
 state.lastKiboMap = 0
 state.lastKiboSig = ''
+state.kiboMemLoaded = false
+state.kiboMem = {}
+
+local function getKiboMemPath()
+  local ok, base = pcall(function() return U.Application.persistentDataPath end)
+  if ok and type(base) == 'string' and #base > 0 then
+    return base .. '/world_radar_kibo_mem.txt'
+  end
+  return nil
+end
+
+local function loadKiboMem()
+  if state.kiboMemLoaded then return end
+  state.kiboMemLoaded = true
+  local path = getKiboMemPath()
+  if not path then return end
+  pcall(function()
+    local f = io.open(path, 'r')
+    if not f then return end
+    local nowSec = os.time()
+    for line in f:lines() do
+      local m, wid, x, y, z, iv, nrt, ts = line:match('^(%d+)|(%d+)|([%-%d%.]+)|([%-%d%.]+)|([%-%d%.]+)|(%d+)|(%d+)|(%d+)$')
+      if m and wid then
+        m, wid = tonumber(m), tonumber(wid)
+        x, y, z = tonumber(x), tonumber(y), tonumber(z)
+        iv, nrt, ts = (tonumber(iv) == 1), tonumber(nrt) or 0, tonumber(ts) or 0
+        local expired = (nrt > 0 and nowSec >= nrt) or (nrt == 0 and nowSec - ts > 21600)
+        if not expired then
+          state.kiboMem[m] = state.kiboMem[m] or {}
+          state.kiboMem[m][wid] = { wid = wid, x = x, y = y, z = z, isVariant = iv, nrt = nrt, ts = ts, missNear = 0 }
+        end
+      end
+    end
+    f:close()
+  end)
+end
+
+local function saveKiboMem()
+  local path = getKiboMemPath()
+  if not path then return end
+  pcall(function()
+    local lines = {}
+    for m, bucket in pairs(state.kiboMem) do
+      for wid, rec in pairs(bucket) do
+        lines[#lines + 1] = string.format('%d|%d|%.2f|%.2f|%.2f|%d|%d|%d',
+          m, wid, rec.x or 0, rec.y or 0, rec.z or 0, rec.isVariant and 1 or 0, rec.nrt or 0, rec.ts or 0)
+      end
+    end
+    local f = io.open(path, 'w')
+    if f then
+      f:write(table.concat(lines, '\n') .. (#lines > 0 and '\n' or ''))
+      f:close()
+    end
+  end)
+end
 
 local function refreshSpecialKibos(now, curMap)
   if now - (state.lastKiboScan or -10) < 1.0 then return end
   state.lastKiboScan = now
+  loadKiboMem()
   if curMap ~= state.lastKiboMap then
     state.lastKiboMap = curMap
     state.kiboSeen = {}
   end
-  local confirmed = {}
+  local liveByWid = {}
   local newSeen = {}
+  local srvData = nil
+  local memDirty = false
+  local nowSec = os.time()
   pcall(function()
     local sm = World and World.SpecialMonsterHudManager
     if not sm then return end
@@ -825,11 +884,11 @@ local function refreshSpecialKibos(now, curMap)
     if outerSq and outerSq > 0 then
       state.nativeKiboOuterDist = math.sqrt(outerSq) + 8.0
     end
-    local tips = getMemberFast(sm, 'm_MainScreenTipsTargets')
-    if not tips then return end
     local smap = World and World.service and World.service.map
     local mServer = smap and getMemberFast(smap, 'm_Server')
-    local srvData = mServer and getMemberFast(mServer, 'm_ObjectServerDatas')
+    srvData = mServer and getMemberFast(mServer, 'm_ObjectServerDatas')
+    local tips = getMemberFast(sm, 'm_MainScreenTipsTargets')
+    if not tips then return end
     local it = tips:GetEnumerator()
     while it:MoveNext() do
       local v = it.Current.Value
@@ -843,21 +902,33 @@ local function refreshSpecialKibos(now, curMap)
             pcall(function() stStr = tostring(v.State or '') end)
             local nativeShown = (stStr ~= '' and not stStr:find('Outside', 1, true))
             local isVariant = false
+            local nrt = 0
             if srvData then
               pcall(function()
                 local sd = srvData[wid]
-                local sync = sd and getMemberFast(sd, '_syncData')
-                if sync then
-                  local st = tonumber(getMemberFast(sync, '<SpecialType>k__BackingField')) or 0
-                  local cid = tonumber(getMemberFast(sync, '<ColorfulId>k__BackingField')) or 0
-                  if st > 0 or cid > 0 then isVariant = true end
+                if sd then
+                  nrt = tonumber(sd.nextRefreshTime) or 0
+                  local sync = getMemberFast(sd, '_syncData')
+                  if sync then
+                    local st = tonumber(getMemberFast(sync, '<SpecialType>k__BackingField')) or 0
+                    local cid = tonumber(getMemberFast(sync, '<ColorfulId>k__BackingField')) or 0
+                    if st > 0 or cid > 0 then isVariant = true end
+                  end
                 end
               end)
             end
             local cnt = (state.kiboSeen[wid] or 0) + 1
             newSeen[wid] = cnt
             if cnt >= 2 then
-              confirmed[#confirmed + 1] = { wid = wid, x = rx, y = ry, z = rz, nativeShown = nativeShown, isVariant = isVariant }
+              liveByWid[wid] = { wid = wid, x = rx, y = ry, z = rz, nativeShown = nativeShown, isVariant = isVariant }
+              if curMap > 0 then
+                state.kiboMem[curMap] = state.kiboMem[curMap] or {}
+                local prev = state.kiboMem[curMap][wid]
+                if (not prev) or math.abs(prev.x - rx) > 1.0 or math.abs(prev.z - rz) > 1.0 or prev.isVariant ~= isVariant or prev.nrt ~= nrt then
+                  memDirty = true
+                end
+                state.kiboMem[curMap][wid] = { wid = wid, x = rx, y = ry, z = rz, isVariant = isVariant, nrt = nrt, ts = nowSec, missNear = 0 }
+              end
             end
           end
         end
@@ -865,6 +936,47 @@ local function refreshSpecialKibos(now, curMap)
     end
   end)
   state.kiboSeen = newSeen
+
+  -- Merge persistent memory for current map (survives map re-entry when server hasn't pushed distant AOI yet)
+  local confirmed = {}
+  for wid, k in pairs(liveByWid) do
+    confirmed[#confirmed + 1] = k
+  end
+  if curMap > 0 and state.kiboMem[curMap] then
+    local px, py, pz = getPlayerPos()
+    local toDel = {}
+    for wid, rec in pairs(state.kiboMem[curMap]) do
+      if not liveByWid[wid] then
+        local dead = (rec.nrt > 0 and nowSec >= rec.nrt) or (rec.nrt == 0 and nowSec - (rec.ts or 0) > 21600)
+        if (not dead) and srvData then
+          pcall(function()
+            local sd = srvData[wid]
+            if sd and (sd.complete == true or sd.active == false) then dead = true end
+          end)
+        end
+        if (not dead) and px and pz then
+          local d = dist2D(px, pz, rec.x, rec.z)
+          if d < 40.0 then
+            rec.missNear = (rec.missNear or 0) + 1
+            if rec.missNear >= 3 then dead = true end
+          else
+            rec.missNear = 0
+          end
+        end
+        if dead then
+          toDel[#toDel + 1] = wid
+        else
+          confirmed[#confirmed + 1] = { wid = wid, x = rec.x, y = rec.y, z = rec.z, nativeShown = false, isVariant = rec.isVariant }
+        end
+      end
+    end
+    for i = 1, #toDel do
+      state.kiboMem[curMap][toDel[i]] = nil
+      memDirty = true
+    end
+  end
+  if memDirty then saveKiboMem() end
+
   table.sort(confirmed, function(a, b) return a.wid < b.wid end)
   local parts = {}
   for i = 1, #confirmed do

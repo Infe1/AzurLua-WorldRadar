@@ -273,8 +273,7 @@ function mod.on_tick(ctx, dt)
   if ok and rows then
     cachedFocused = (rows[11] ~= false)
     local curMap = tonumber(rows[9]) or 0
-    -- Persist full-map (5000m) native special Kibo HUD range (auto-restored on hide/off/stop)
-    pcall(syncNativeKiboHudRange, ctx.game, (vis ~= false) and (cfg.showSpecialKibo ~= false))
+    -- Read-only mode: keep game native m_MainScreenOuterDistanceSqr untouched (35m native handover)
     -- Special Kibos are now scanned natively inside render.lua (refreshSpecialKibos)
     if false and kiboElapsed >= 0.80 then
       kiboElapsed = 0
