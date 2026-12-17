@@ -237,7 +237,8 @@ function mod.on_tick(ctx, dt)
   if ok and rows then
     cachedFocused = (rows[11] ~= false)
     local curMap = tonumber(rows[9]) or 0
-    if kiboElapsed >= 0.80 then
+    -- Special Kibos are now scanned natively inside render.lua (refreshSpecialKibos)
+    if false and kiboElapsed >= 0.80 then
       kiboElapsed = 0
       local kibos = scanSpecialKibosHost(ctx.game, curMap)
       local ksig = serializeKibos(kibos)

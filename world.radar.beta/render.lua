@@ -791,6 +791,59 @@ end
 -- ============================================================
 -- 1A. SPECIAL KIBO RECEIVER (FED BY HOST-SIDE C# REFLECTION)
 -- ============================================================
+state.lastKiboScan = -10
+state.kiboSeen = {}
+state.lastKiboMap = 0
+state.lastKiboSig = ''
+
+local function refreshSpecialKibos(now, curMap)
+  if now - (state.lastKiboScan or -10) < 1.0 then return end
+  state.lastKiboScan = now
+  if curMap ~= state.lastKiboMap then
+    state.lastKiboMap = curMap
+    state.kiboSeen = {}
+  end
+  local confirmed = {}
+  local newSeen = {}
+  pcall(function()
+    local sm = World and World.SpecialMonsterHudManager
+    if not sm then return end
+    local tips = getMemberFast(sm, 'm_MainScreenTipsTargets')
+    if not tips then return end
+    local it = tips:GetEnumerator()
+    while it:MoveNext() do
+      local v = it.Current.Value
+      if v ~= nil then
+        local wid = tonumber(v.WorldMapId)
+        local rp2 = v.RefreshPosition
+        if wid and rp2 then
+          local rx, ry, rz = tonumber(rp2.x) or 0, tonumber(rp2.y) or 0, tonumber(rp2.z) or 0
+          if rx ~= 0 or rz ~= 0 then
+            local cnt = (state.kiboSeen[wid] or 0) + 1
+            newSeen[wid] = cnt
+            if cnt >= 2 then
+              confirmed[#confirmed + 1] = { wid = wid, x = rx, y = ry, z = rz }
+            end
+          end
+        end
+      end
+    end
+  end)
+  state.kiboSeen = newSeen
+  table.sort(confirmed, function(a, b) return a.wid < b.wid end)
+  local parts = {}
+  for i = 1, #confirmed do
+    local k = confirmed[i]
+    parts[i] = string.format('%d:%.1f:%.1f', k.wid, k.x, k.z)
+  end
+  local sig = tostring(curMap) .. '|' .. table.concat(parts, ';')
+  if sig ~= state.lastKiboSig then
+    state.lastKiboSig = sig
+    state.setSpecialKibos(confirmed, curMap)
+    state.lastRouteTick = -10
+  end
+end
+
 function state.setSpecialKibos(list, mapId)
   local mid = (type(mapId) == 'number' and mapId > 0) and mapId or (state.curMapId or 0)
   local out = {}
@@ -1848,6 +1901,7 @@ local function updateRadar()
     state.curMapId = getCurrentMapId() or 0
   end
   local curMap = state.curMapId or 0
+  refreshSpecialKibos(now, curMap)
   refreshWorldData(now, curMap)
 
   if not alive(state.mainCam) or not state.lastCamTick or (now - state.lastCamTick >= 1.0) then

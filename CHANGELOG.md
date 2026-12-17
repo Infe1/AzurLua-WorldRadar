@@ -1,5 +1,10 @@
 # Changelog
 
+## [v1.0.2] - 2026-12-17 (Pre-release)
+
+### 重要修复
+- **修复特殊奇波（闪光/异色/稀有）不显示的严重 Bug**：此前宿主侧反射误调用不存在的 `find_type` 导致特殊奇波始终为空；现已改为在 `render.lua` 内直接通过 `AzurWorld.SpecialMonsterHudManager.m_MainScreenTipsTargets` 原生读取（含 2 帧防抖与自动刷新路线），免跨环境开销且实时准确。
+
 ## [v1.0.1] - 2026-12-16 (Pre-release)
 
 ### 修复与优化
