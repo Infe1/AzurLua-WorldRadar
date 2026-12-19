@@ -446,6 +446,141 @@ def is_chest_selected(inter):
     sel_items = [it for it in items if it.get("s")]
     return len(sel_items) == 1 and _is_chest_text(sel_items[0].get("t", ""))
 
+LIVE_EGGS_PATH = os.path.join(STATE_DIR, "live_eggs.json")
+EGG_TIER_CATS = {
+    "r4": {"dyn_egg_r4"},
+    "rare": {"dyn_egg_rare", "fixed_egg_rare"},
+    "elem": {"dyn_egg_elem"},
+    "normal": {"dyn_egg_normal", "fixed_egg_normal"},
+}
+
+def resolve_egg_cats(tiers_str):
+    raw = str(tiers_str or "radar").strip().lower()
+    if raw in ("", "radar", "ui", "checked", "雷达"):
+        return "radar"
+    if raw in ("all", "全部", "*"):
+        out = set()
+        for s in EGG_TIER_CATS.values():
+            out |= s
+        return out
+    out = set()
+    for tok in raw.replace(";", ",").split(","):
+        tok = tok.strip()
+        if tok in EGG_TIER_CATS:
+            out |= EGG_TIER_CATS[tok]
+    return out or (EGG_TIER_CATS["r4"] | EGG_TIER_CATS["rare"] | EGG_TIER_CATS["elem"])
+
+def read_live_eggs():
+    try:
+        with open(LIVE_EGGS_PATH, "r", encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:
+        return {"worldId": 0, "items": []}
+
+def match_live_egg(xyz, live_data, max_dist=8.5, live_id=None):
+    items = (live_data or {}).get("items", [])
+    if live_id is not None and str(live_id).strip() != "":
+        sid = str(live_id)
+        for it in items:
+            if str(it.get("id")) == sid:
+                return it
+        # Strict ID mode: never fall back to nearby eggs in the same nest!
+        return None
+    best, best_d = None, max_dist
+    for it in items:
+        d = math.dist(xyz, (it["x"], it["y"], it["z"]))
+        if d < best_d:
+            best, best_d = it, d
+    return best
+
+EGG_PROMPT_KEYWORDS = ("蛋", "奇波", "神秘的蛋", "たまご", "卵", "egg")
+def _is_egg_text(txt):
+    t = str(txt or "").lower()
+    return any(k in t for k in EGG_PROMPT_KEYWORDS)
+
+def has_egg_prompt(inter):
+    if not inter:
+        return False
+    return any(_is_egg_text(it.get("t", "")) for it in inter.get("items", [])) or _is_egg_text(inter.get("selected", ""))
+
+def is_egg_selected(inter):
+    if not inter:
+        return False
+    if _is_egg_text(inter.get("selected", "")):
+        return True
+    items = inter.get("items", [])
+    if len(items) == 1 and _is_egg_text(items[0].get("t", "")):
+        return True
+    sel_items = [it for it in items if it.get("s")]
+    return len(sel_items) == 1 and _is_egg_text(sel_items[0].get("t", ""))
+
+def build_egg_plan(live_eggs, region_tps, allowed_cats, cur_pos=None, sample_n=0):
+    raw_items = (live_eggs or {}).get("items", [])
+    if allowed_cats == "radar":
+        # Follow whatever egg checkboxes are currently enabled in the in-game radar UI ("en": true)
+        has_en_flag = any("en" in it for it in raw_items)
+        if has_en_flag:
+            items = [it for it in raw_items if it.get("en") is True]
+        else:
+            fallback = EGG_TIER_CATS["r4"] | EGG_TIER_CATS["rare"] | EGG_TIER_CATS["elem"]
+            items = [it for it in raw_items if it.get("cat") in fallback]
+    else:
+        items = [it for it in raw_items if it.get("cat") in allowed_cats]
+    if not items:
+        return [], {"total_live": len(raw_items), "kept_egg": 0, "kept_tp": 0}
+    if sample_n > 0:
+        if cur_pos is not None:
+            items.sort(key=lambda it: math.dist(cur_pos, (it["x"], it["y"], it["z"])))
+        items = items[:sample_n]
+
+    clusters = {}
+    direct = []
+    for it in items:
+        exyz = (it["x"], it["y"], it["z"])
+        d_cur = math.dist(cur_pos, exyz) if cur_pos is not None else 9999.0
+        if region_tps:
+            best_tp = min(region_tps, key=lambda tp: math.dist(tp[1], exyz))
+            d_tp = math.dist(best_tp[1], exyz)
+            if cur_pos is not None and d_cur <= max(180.0, d_tp + 60.0):
+                direct.append(it)
+            else:
+                clusters.setdefault(best_tp[0], {"tp": best_tp, "eggs": []})["eggs"].append(it)
+        else:
+            direct.append(it)
+
+    out = []
+    kept_tp = 0
+    kept_egg = 0
+
+    def emit_ordered(egg_list, start_pt):
+        nonlocal kept_egg
+        rem = list(egg_list)
+        cp = start_pt
+        while rem:
+            if cp is None:
+                nxt = rem.pop(0)
+            else:
+                bi = min(range(len(rem)), key=lambda i: math.dist(cp, (rem[i]["x"], rem[i]["y"], rem[i]["z"])))
+                nxt = rem.pop(bi)
+            lbl = f"{nxt.get('name') or nxt.get('cat')}#{nxt.get('id')}"
+            out.append(("EGG", lbl, (nxt["x"], nxt["y"], nxt["z"]), None, str(nxt.get("id"))))
+            cp = (nxt["x"], nxt["y"], nxt["z"])
+            kept_egg += 1
+
+    if direct:
+        emit_ordered(direct, cur_pos)
+
+    c_list = list(clusters.values())
+    if cur_pos is not None:
+        c_list.sort(key=lambda c: math.dist(cur_pos, c["tp"][1]))
+    for c in c_list:
+        tp_lbl, tp_xyz, tp_icon = c["tp"]
+        out.append(("TP", tp_lbl, tp_xyz, None, tp_icon))
+        kept_tp += 1
+        emit_ordered(c["eggs"], tp_xyz)
+
+    return out, {"total_live": len((live_eggs or {}).get("items", [])), "kept_egg": kept_egg, "kept_tp": kept_tp}
+
 _STOP_LATCHED = False
 _STOP_WATCHER_STARTED = False
 _ACTIVE_CTRL = None
@@ -991,9 +1126,9 @@ class ClosedLoopController:
             if (not reclicked) and (time.time() - t_wait >= 2.2) and bm_w.get("open") and bm_w.get("btn_x", -1) > 0:
                 click_unity_pt(self.hwnd, bm_w["btn_x"], bm_w["btn_y"], bm_w["sw"], bm_w["sh"])
                 reclicked = True
-            if t.get("worldId") == target_wid and t.get("hasHero") and (not bm_w.get("open")):
+            if t.get("worldId") == target_wid and t.get("hasHero") and (not bm_w.get("open")) and (abs(t.get("x", 0.0)) > 0.5 or abs(t.get("z", 0.0)) > 0.5):
                 log(f"[MAP SWITCH] 已自动切图进入【{target_name}】(W{target_wid})! pos=({t['x']:.1f},{t['y']:.1f},{t['z']:.1f})")
-                time.sleep(1.5)  # wait scene + radar worldItems refresh
+                time.sleep(2.2)  # wait scene + radar worldItems refresh
                 return True
         log(f"[MAP SWITCH] ERR: 等待跨图加载超时 ({timeout_sec:.0f}s)")
         return False
@@ -1040,9 +1175,13 @@ class ClosedLoopController:
                 if t and t.get("bigmap", {}).get("open"):
                     break
                 if map_try == 0:
-                    log(f"[TP] M blocked (inBattle={t.get('inBattle') if t else None}, checkBattle={t.get('checkBattle') if t else None}, DN={t.get('rays',{}).get('DN') if t else None}) -> Esc + refocus")
-                    tap_key("esc", 0.10)
-                    time.sleep(0.35)
+                    menu_open = bool(t and (t.get("inGameplay") is False or t.get("cursorVis") is True))
+                    log(f"[TP] M blocked (inBattle={t.get('inBattle') if t else None}, inGame={t.get('inGameplay') if t else None}, cursor={t.get('cursorVis') if t else None}) -> {'Esc + refocus' if menu_open else 'wait aftercast + refocus'}")
+                    if menu_open:
+                        tap_key("esc", 0.10)
+                        time.sleep(0.45)
+                    else:
+                        time.sleep(1.4)
                     focus_game_window()
                 elif map_try == 1:
                     log("[TP] M still blocked -> airborne escape burst (3.0s) to break aggro/terrain lock")
@@ -1235,7 +1374,7 @@ class ClosedLoopController:
             if is_in_battle(t) and not t.get("canMount", True):
                 self.disengage_combat(max_sec=22.0)
                 t = read_telem()
-            for attempt in range(1, 4):
+            for attempt in range(1, 6):
                 if is_stop_pressed(): return
                 if is_in_battle(t) and not t.get("canMount", True):
                     self.disengage_combat(max_sec=22.0)
@@ -1266,10 +1405,19 @@ class ClosedLoopController:
                 log("[MOUNT] Flight soft-lock detected (Space gained <1.2m) -> dismount & remount recovery...")
                 tap_key("mount", 0.10)
                 time.sleep(1.7)
-                t3 = read_telem()
-                if t3 and not t3.get("mounted"):
+                for _rm in range(3):
+                    t3 = read_telem()
+                    if t3 and t3.get("mounted"):
+                        break
+                    if _rm > 0:
+                        tap_key("forward", 0.25)
+                        time.sleep(0.15)
                     tap_key("mount", 0.10)
-                    time.sleep(1.0)
+                    for _ in range(14):
+                        time.sleep(0.1)
+                        t3 = read_telem()
+                        if t3 and t3.get("mounted"):
+                            break
                 self.hold("ascend", True)
                 time.sleep(0.95)
                 self.hold("ascend", False)
@@ -1416,17 +1564,19 @@ class ClosedLoopController:
         time.sleep(0.18)
 
         t_pre = read_telem()
-        ground_only = bool(
-            t_pre and (
-                t_pre.get("worldId") in (200,)
-                or ((t_pre.get("canMount") is False) and (not t_pre.get("mounted")))
-            )
-        )
+        ground_only = bool(t_pre and (t_pre.get("worldId") in (200,)))
         if ground_only:
             return self.walk_to(label, goal_xyz, timeout_sec=max(timeout_sec, 45.0))
 
         self.ensure_flying()
         t_after_m = read_telem()
+        if t_after_m and (not t_after_m.get("mounted")) and (not is_in_battle(t_after_m)):
+            if t_after_m.get("canMount", True):
+                log(f"  [MOUNT] 上坐骑未成功但当前允许骑乘 -> 轻移脱开障碍后重试一次...")
+                tap_key("backward", 0.35)
+                time.sleep(0.2)
+                self.ensure_flying()
+                t_after_m = read_telem()
         if t_after_m and (not t_after_m.get("mounted")) and (not is_in_battle(t_after_m)):
             log(f"  [MOUNT] 无法召唤坐骑 (worldId={t_after_m.get('worldId')}) -> 自动切换步行模式")
             return self.walk_to(label, goal_xyz, timeout_sec=max(timeout_sec, 45.0))
@@ -1881,6 +2031,351 @@ class ClosedLoopController:
             "interact": last_inter,
         }
 
+    def pickup_egg(self, label, egg_xyz, live_id, max_attempts=3):
+        """
+        Dedicated egg pickup state machine:
+        1. Mounted state has NO egg prompt -> must land safely and actively press T to dismount.
+        2. Ground micro-approach until egg interact prompt ('蛋' / '神秘的蛋' / '奇波') appears & is selected.
+        3. Short-press F -> detect & click-dismiss the full-screen '获得！' reward popup (inGameplay == False).
+        4. Verify live_id disappeared from live_eggs.json; if aggroed, disengage combat.
+        5. Up to max_attempts (default 3) dismount/approach cycles before skipping.
+        """
+        gx, gy, gz = egg_xyz
+        self.release_all()
+        time.sleep(0.12)
+
+        def is_egg_gone():
+            d = read_live_eggs()
+            return match_live_egg(egg_xyz, d, max_dist=6.0, live_id=live_id) is None
+
+        if is_egg_gone():
+            log(f"  [EGG] {label} 已不在雷达列表中，跳过")
+            return {"picked": True, "already_gone": True, "attempts": 0}
+
+        def wait_egg_gone(press_ts, timeout_s=2.6):
+            t_w0 = time.time()
+            while time.time() - t_w0 < timeout_s and not is_stop_pressed():
+                try:
+                    if os.path.exists(LIVE_EGGS_PATH) and os.path.getmtime(LIVE_EGGS_PATH) > press_ts:
+                        if is_egg_gone():
+                            return True
+                except Exception:
+                    pass
+                time.sleep(0.15)
+            return is_egg_gone()
+
+        def is_popup_open(tp):
+            if not tp:
+                return False
+            if tp.get("uiPopup") is True:
+                return True
+            if tp.get("inGameplay") is False:
+                return True
+            if tp.get("cursorVis") is True and not tp.get("bigmap", {}).get("open", False) and not tp.get("mount", {}).get("wheelOpen", False):
+                return True
+            return False
+
+        def dismiss_reward_popup():
+            """Wait for & click-dismiss the full-screen '获得！' egg reward overlay."""
+            popup_seen = False
+            popup_ui = ""
+            t_p0 = time.time()
+            while time.time() - t_p0 < 2.6 and not is_stop_pressed():
+                tp = read_telem()
+                if is_popup_open(tp):
+                    popup_seen = True
+                    popup_ui = f"pages={tp.get('uiPages','')} cursor={tp.get('cursorVis')} inGame={tp.get('inGameplay')}"
+                    log(f"  [EGG POPUP] 检测到获得弹窗 ({popup_ui}) -> 等待淡入并点击关闭")
+                    break
+                time.sleep(0.08)
+
+            if popup_seen:
+                time.sleep(0.65)  # wait past reveal animation so click registers
+                for clk in range(1, 9):
+                    if is_stop_pressed():
+                        break
+                    tp = read_telem()
+                    if tp and not is_popup_open(tp):
+                        log(f"  [EGG POPUP] 弹窗已关闭 (clicks={clk - 1})")
+                        break
+                    sw = int((tp or {}).get("bigmap", {}).get("sw") or 1920)
+                    sh = int((tp or {}).get("bigmap", {}).get("sh") or 1080)
+                    click_unity_pt(self.hwnd, sw * 0.5, sh * 0.82, sw, sh)
+                    time.sleep(0.50)
+                time.sleep(0.35)
+            return popup_seen, popup_ui
+
+        def align_over_egg_airborne(target_r=0.85, max_sec=6.5):
+            """Precise 2D (X, Z) airborne alignment directly over the egg nest before vertical drop."""
+            ta0 = read_telem()
+            if not ta0 or not ta0.get("mounted"):
+                return
+            self.cancel_auto_forward()
+            self.release_all()
+            d2_init = math.hypot(gx - ta0["x"], gz - ta0["z"])
+            if d2_init <= target_r:
+                log(f"  [EGG ALIGN] 已在蛋巢正上方 (d2d={d2_init:.2f}m, dy={ta0['y']-gy:+.1f}m)")
+                return
+            # Lift slightly above nest rim if too low so horizontal nudges don't snag on rocks/nest walls
+            if ta0["y"] < gy + 1.5 and ta0.get("rays", {}).get("UP", 35.0) > 3.5:
+                self.hold("ascend", True)
+                t_up0 = time.time()
+                while time.time() - t_up0 < 1.2 and not is_stop_pressed():
+                    tu = read_telem()
+                    if not tu or not tu.get("mounted") or tu["y"] >= gy + 2.2 or tu.get("rays", {}).get("UP", 35.0) <= 3.2:
+                        break
+                    time.sleep(0.06)
+                self.hold("ascend", False)
+
+            log(f"  [EGG ALIGN] 空中2D精确定位蛋巢正上方 (当前 d2d={d2_init:.2f}m -> 目标 <={target_r:.2f}m)...")
+            t_adj0 = time.time()
+            try:
+                while time.time() - t_adj0 < max_sec and not is_stop_pressed():
+                    ta = read_telem()
+                    if not ta or not ta.get("mounted"):
+                        break
+                    dx, dz = gx - ta["x"], gz - ta["z"]
+                    d2 = math.hypot(dx, dz)
+                    dy = ta["y"] - gy
+                    if d2 <= target_r:
+                        self.hold("forward", False)
+                        time.sleep(0.18)
+                        ta_end = read_telem() or ta
+                        d2_end = math.hypot(gx - ta_end["x"], gz - ta_end["z"])
+                        log(f"  [EGG ALIGN] 对准完成，准备垂直落巢 (d2d={d2_end:.2f}m, dy={ta_end['y']-gy:+.1f}m)")
+                        return
+                    # Keep altitude in a clean 1.5m..6.5m band above the egg
+                    if dy > 6.5 and ta.get("rays", {}).get("DN", 35.0) > 4.0:
+                        self.hold("descend", True)
+                        time.sleep(0.14)
+                        self.hold("descend", False)
+                    elif dy < 1.0 and d2 > 1.8 and ta.get("rays", {}).get("UP", 35.0) > 3.5:
+                        self.hold("ascend", True)
+                        time.sleep(0.14)
+                        self.hold("ascend", False)
+
+                    dyaw = wrap_deg(math.degrees(math.atan2(dx, dz)) - ta["yaw"])
+                    if abs(dyaw) > 3.5:
+                        move_mouse_rel(max(-42.0, min(42.0, dyaw * self.px_per_deg * 0.45)), 0)
+                    yaw_gate = 24.0 if d2 > 2.5 else 14.0
+                    if abs(dyaw) < yaw_gate:
+                        if d2 > 4.0:
+                            pulse, pause = 0.24, 0.06
+                        elif d2 > 2.0:
+                            pulse, pause = 0.13, 0.10
+                        else:
+                            pulse, pause = 0.06, 0.12
+                        self.hold("forward", True)
+                        time.sleep(pulse)
+                        self.hold("forward", False)
+                        time.sleep(pause)
+                    else:
+                        time.sleep(0.05)
+            finally:
+                self.hold("forward", False)
+                self.hold("ascend", False)
+                self.hold("descend", False)
+                self.cancel_auto_forward()
+            ta_fin = read_telem()
+            if ta_fin:
+                d2_fin = math.hypot(gx - ta_fin["x"], gz - ta_fin["z"])
+                log(f"  [EGG ALIGN] 空中2D对准结束 (d2d={d2_fin:.2f}m, dy={ta_fin['y']-gy:+.1f}m)")
+
+        def wait_post_pickup_lock(min_sec=2.4, max_sec=4.5):
+            # Wait out post-pickup animation lock (canMount briefly becomes False during pickup/aftercast)
+            t_lock0 = time.time()
+            while time.time() - t_lock0 < max_sec and not is_stop_pressed():
+                t_post = read_telem()
+                if not t_post:
+                    break
+                if is_popup_open(t_post):
+                    sw = int(t_post.get("bigmap", {}).get("sw") or 1920)
+                    sh = int(t_post.get("bigmap", {}).get("sh") or 1080)
+                    click_unity_pt(self.hwnd, sw * 0.5, sh * 0.82, sw, sh)
+                    time.sleep(0.45)
+                    continue
+                if is_in_battle(t_post) and not t_post.get("canMount", True):
+                    log("  [EGG] 拾取后触发战斗且无法上坐骑 -> 执行脱战")
+                    self.disengage_combat(max_sec=20.0)
+                    break
+                if t_post.get("canMount", True) and (time.time() - t_lock0 >= min_sec):
+                    break
+                time.sleep(0.15)
+
+        popup_seen_any = False
+        popup_ui_last = ""
+        stay_on_ground = False
+        extra_nest_picks = 0
+        attempt = 1
+
+        while attempt <= max_attempts:
+            if is_stop_pressed():
+                return {"picked": False, "attempts": attempt - 1, "reason": "F8_STOP"}
+
+            if stay_on_ground:
+                log(f"  [EGG] {label} 同窝已先捡到相邻蛋，原地直接走近目标蛋继续拾取...")
+                stay_on_ground = False
+            elif attempt > 1:
+                log(f"  [EGG] {label} 重试第 {attempt}/{max_attempts} 次：重新上坐骑拉高调整落点...")
+                self.ensure_flying()
+                # Climb until safely above egg altitude (y >= gy + 3.0) before 2D nest alignment
+                self.hold("ascend", True)
+                t_c0 = time.time()
+                while time.time() - t_c0 < 3.0 and not is_stop_pressed():
+                    tc = read_telem()
+                    if tc and tc["y"] >= gy + 3.0 and (time.time() - t_c0 >= 0.55):
+                        break
+                    time.sleep(0.08)
+                self.hold("ascend", False)
+                align_over_egg_airborne(target_r=0.75, max_sec=7.0)
+            else:
+                # First approach: align 2D directly over the egg nest before dismounting so we drop straight into the nest
+                align_over_egg_airborne(target_r=0.85, max_sec=6.5)
+
+            # Step 1: Vertical descent over nest & mandatory active dismount (mounted has NO F prompt!)
+            t = read_telem()
+            if t and t.get("mounted"):
+                self.cancel_auto_forward()
+                dn = t.get("rays", {}).get("DN", 35.0)
+                dy = t["y"] - gy
+                if dn > 2.8 or dy > 1.8:
+                    log(f"  [EGG] 垂直下降准备落巢下坐骑 (DN={dn:.1f}, dy={dy:+.1f})...")
+                    t_desc0 = time.time()
+                    self.hold("descend", True)
+                    while time.time() - t_desc0 < 4.0 and not is_stop_pressed():
+                        td = read_telem()
+                        if not td or not td.get("mounted"):
+                            break
+                        if td.get("rays", {}).get("DN", 35.0) <= 2.5 or (td["y"] - gy) <= 1.6:
+                            break
+                        time.sleep(0.06)
+                    self.hold("descend", False)
+                    time.sleep(0.15)
+
+                log(f"  [EGG] 第 {attempt}/{max_attempts} 次主动按 T 下坐骑...")
+                for _dm in range(2):
+                    tap_key("mount", 0.08)
+                    for _ in range(16):
+                        time.sleep(0.1)
+                        td = read_telem()
+                        if td and not td.get("mounted"):
+                            break
+                    td = read_telem()
+                    if td and not td.get("mounted"):
+                        break
+                time.sleep(0.25)
+
+            # Step 2: Ground micro-approach until egg prompt appears
+            # Note: moving camera alone doesn't rotate the character body; tapping W toward the egg turns the body & triggers the F prompt!
+            got_prompt = False
+            t_app0 = time.time()
+            nudge_idx = 0
+            try:
+                while time.time() - t_app0 < 7.5 and not is_stop_pressed():
+                    t = read_telem()
+                    if not t:
+                        time.sleep(0.06)
+                        continue
+                    inter = t.get("interact", {})
+                    if has_egg_prompt(inter):
+                        self.hold("forward", False)
+                        time.sleep(0.10)
+                        t_chk = read_telem()
+                        if t_chk and has_egg_prompt(t_chk.get("interact", {})):
+                            got_prompt = True
+                            break
+                    px, py, pz = t["x"], t["y"], t["z"]
+                    dx, dz = gx - px, gz - pz
+                    d2d = math.hypot(dx, dz)
+                    desired_yaw = math.degrees(math.atan2(dx, dz))
+                    yaw_err = wrap_deg(desired_yaw - t["yaw"])
+                    if abs(yaw_err) > 4.0:
+                        mdx = max(-48.0, min(48.0, yaw_err * self.px_per_deg * 0.48))
+                        move_mouse_rel(mdx, 0)
+                        time.sleep(0.05)
+                        continue
+                    if d2d > 1.5:
+                        self.hold("forward", True)
+                        if t.get("rays", {}).get("F", 35.0) <= 3.0:
+                            tap_key("ascend", 0.08)
+                        time.sleep(0.22 if d2d < 3.0 else 0.40)
+                        self.hold("forward", False)
+                        time.sleep(0.08)
+                    else:
+                        # Already inside/beside the nest (d2d <= 1.5m): tap W toward egg to face body at it;
+                        # if still no prompt (e.g. standing right on top of egg), step back slightly then face forward again.
+                        if nudge_idx % 3 == 1:
+                            tap_key("backward", 0.16)
+                            time.sleep(0.08)
+                        tap_key("forward", 0.14)
+                        nudge_idx += 1
+                        time.sleep(0.16)
+            finally:
+                self.hold("forward", False)
+
+            if not got_prompt:
+                t_now = read_telem()
+                d_now = math.dist((t_now["x"], t_now["y"], t_now["z"]), egg_xyz) if t_now else -1.0
+                log(f"  [EGG] 第 {attempt}/{max_attempts} 次未检测到蛋交互提示 (d3d={d_now:.1f}m, interact={(t_now or {}).get('interact', {}).get('items', [])})")
+                attempt += 1
+                continue
+
+            # Ensure egg row is selected if multiple interactive items are present
+            t_sel = read_telem()
+            inter_sel = (t_sel or {}).get("interact", {})
+            if not is_egg_selected(inter_sel) and inter_sel.get("count", 0) > 1:
+                for _ in range(min(inter_sel.get("count", 1) + 2, 6)):
+                    scroll_wheel(-120)
+                    time.sleep(0.16)
+                    t_sel = read_telem()
+                    if t_sel and is_egg_selected(t_sel.get("interact", {})):
+                        break
+
+            # Step 3: Short-press F and dismiss '获得！' popup
+            press_ts = time.time()
+            log(f"  [EGG] {label} -> 短按 F 拾取 (attempt #{attempt}/{max_attempts})")
+            tap_key("interact", 0.08)
+
+            p_seen, p_ui = dismiss_reward_popup()
+            if p_seen:
+                popup_seen_any = True
+                popup_ui_last = p_ui
+            else:
+                t_fb = read_telem()
+                if t_fb and not has_egg_prompt(t_fb.get("interact", {})):
+                    sw = int(t_fb.get("bigmap", {}).get("sw") or 1920)
+                    sh = int(t_fb.get("bigmap", {}).get("sh") or 1080)
+                    click_unity_pt(self.hwnd, sw * 0.5, sh * 0.82, sw, sh)
+                    time.sleep(0.4)
+
+            # Step 4: Authoritative check against live_eggs.json
+            if wait_egg_gone(press_ts, timeout_s=2.6):
+                log(f"  [EGG OK] {label} 拾取成功！(attempt={attempt}, popup={popup_seen_any})")
+                wait_post_pickup_lock(min_sec=2.4, max_sec=4.5)
+                return {
+                    "picked": True,
+                    "attempts": attempt,
+                    "popup_seen": popup_seen_any,
+                    "popup_ui": popup_ui_last,
+                }
+            elif p_seen and extra_nest_picks < 3:
+                extra_nest_picks += 1
+                log(f"  [EGG] {label} 触发了获得弹窗但目标 ID 仍在列表中（同窝先捡到了相邻蛋 #{extra_nest_picks}），等待动画结束后原地继续")
+                wait_post_pickup_lock(min_sec=2.0, max_sec=4.0)
+                stay_on_ground = True
+                continue
+            else:
+                log(f"  [EGG] {label} 第 {attempt}/{max_attempts} 次按 F 后蛋仍在雷达列表中")
+                attempt += 1
+
+        log(f"  [EGG SKIP] {label} 连续 {max_attempts} 次拾取未成功，跳过该蛋")
+        return {
+            "picked": False,
+            "attempts": max_attempts,
+            "popup_seen": popup_seen_any,
+            "reason": "3_STRIKES_SKIP",
+        }
+
     def on_arrive_chest(self, chest_info, is_mimic=False, allow_open=False):
         """Extensible arrival hook. Locked off unless allow_open=True (never opens during verification!)."""
         if not allow_open:
@@ -1907,6 +2402,8 @@ if __name__ == "__main__":
     ap.add_argument("--no-hud", action="store_true", help="关闭前台置顶悬浮急停提示条")
     ap.add_argument("--test-mount-slot", action="store_true", help="仅测试长按 T 切换坐骑槽位后退出")
     ap.add_argument("--sample-per-region", type=int, default=0, help="抽样测试模式：每张图随机抽 N 个点（含对应传送点）跑测跨图与寻路，0=正常全跑")
+    ap.add_argument("--eggs", action="store_true", help="奇波蛋自动拾取模式（动态读取雷达 live_eggs.json，主动下坐骑短按 F 拾取并关闭获得弹窗，3次失败自动跳过）")
+    ap.add_argument("--egg-tiers", type=str, default="radar", help="捡蛋筛选方式: radar(跟随游戏内雷达当前勾选,默认) 或逗号分隔 r4,rare,elem,normal / all")
 
     interactive_mode = (len(sys.argv) == 1)
     if interactive_mode:
@@ -1914,10 +2411,10 @@ if __name__ == "__main__":
             params = "" if IS_FROZEN else f'"{os.path.abspath(__file__)}"'
             ctypes.windll.shell32.ShellExecuteW(None, "runas", sys.executable, params, EXE_DIR, 1)
             sys.exit(0)
-        os.system("title ChestRunner v1.1.0")
+        os.system("title ChestRunner v1.2.0")
         print("========================================================")
-        print("  蓝色星原：旅谣 自动日常宝箱工具 v1.1.0")
-        print("  零写内存｜配合 world.radar.beta v1.1.0")
+        print("  蓝色星原：旅谣 自动日常宝箱工具 v1.2.0")
+        print("  零写内存｜配合 world.radar.beta v1.2.0")
         print("  推荐 1 号位放置飞行坐骑：森彩灵蝶 / 怯影之翼")
         print("========================================================")
         print()
@@ -1944,20 +2441,47 @@ if __name__ == "__main__":
         print("[2] 请选择运行模式：")
         print("    1 - 正式开真宝箱（自动按 F 开真宝箱，严格跳过宝箱怪）")
         print("    2 - 仅巡检测试（飞到点位校验交互，绝不按 F 开箱）")
+        print("    3 - 自动捡奇波蛋（动态读取雷达蛋点，主动下坐骑短按 F + 关弹窗，3次失败跳过）")
         mode_in = input("请输入序号 [默认 1]: ").strip() or "1"
-        if mode_in == "2":
+        if mode_in == "3":
+            args.eggs = True
+            args.open_chests = False
+            args.verify_interact = False
+            if args.region == "all":
+                args.region = "all2"  # 捡蛋默认跑双大地图（新芽山谷 + 弗利斯城邦）
+            print()
+            print("[3] 请选择捡蛋筛选方式：")
+            print("    1 - 跟随游戏内雷达当前勾选（推荐，面板勾了什么蛋就只捡什么蛋，支持单选元素）[默认]")
+            print("    2 - R4 + 稀有蛋 + 全部属性蛋（跳过普通蛋）")
+            print("    3 - 仅 R4 + 稀有蛋（高价值速刷）")
+            print("    4 - 全部奇波蛋（含普通蛋）")
+            tier_in = input("请输入序号 [默认 1]: ").strip() or "1"
+            if tier_in == "2":
+                args.egg_tiers = "r4,rare,elem"
+            elif tier_in == "3":
+                args.egg_tiers = "r4,rare"
+            elif tier_in == "4":
+                args.egg_tiers = "all"
+            else:
+                args.egg_tiers = "radar"
+        elif mode_in == "2":
             args.verify_interact = True
             args.open_chests = False
+            print()
+            print("[3] 请选择路线方式：")
+            print("    1 - 仅跑雷达今日已刷真宝箱（推荐，省约40%时间）")
+            print("    2 - 全点位巡检（飞遍区域内全部固定刷新点）")
+            rad_in = input("请输入序号 [默认 1]: ").strip() or "1"
+            args.radar_only = (rad_in != "2")
         else:
             args.open_chests = True
             args.verify_interact = False
-
-        print()
-        print("[3] 请选择路线方式：")
-        print("    1 - 仅跑雷达今日已刷真宝箱（推荐，省约40%时间）")
-        print("    2 - 全点位巡检（飞遍区域内全部固定刷新点）")
-        rad_in = input("请输入序号 [默认 1]: ").strip() or "1"
-        args.radar_only = (rad_in != "2")
+            print()
+            print("[3] 请选择路线方式：")
+            print("    1 - 仅跑雷达今日已刷真宝箱（推荐，省约40%时间）")
+            print("    2 - 全点位巡检（飞遍区域内全部固定刷新点）")
+            rad_in = input("请输入序号 [默认 1]: ").strip() or "1"
+            args.radar_only = (rad_in != "2")
 
         print()
         ms_in = input("请输入飞行坐骑（森彩灵蝶/怯影之翼）所在轮盘槽位 1~8 [默认 1]: ").strip() or "1"
@@ -1973,8 +2497,10 @@ if __name__ == "__main__":
         reg_cn_map = {"valley": "新芽山谷", "fls": "弗利斯城邦", "village": "夏露露村", "all2": "双图自动连跑(山谷+弗利斯)", "all": "三图自动连跑(山谷+弗利斯+夏露露村)"}
         print()
         print("--------------------------------------------------------")
-        print(f"  区域: {reg_cn_map.get(args.region, args.region)} | 模式: {'正式开真宝箱(跳过宝箱怪)' if args.open_chests else '仅巡检测试(不开箱)'}")
-        print(f"  路线: {'雷达精选今日真宝箱' if args.radar_only else '全点位巡检'} | 坐骑: {args.mount_slot} 号位 | 日志保留: {args.log_retain_days} 天")
+        _m_txt = f"自动捡蛋({args.egg_tiers})" if args.eggs else ("正式开真宝箱(跳过宝箱怪)" if args.open_chests else "仅巡检测试(不开箱)")
+        _r_txt = "雷达实时蛋点动态聚类" if args.eggs else ("雷达精选今日真宝箱" if args.radar_only else "全点位巡检")
+        print(f"  区域: {reg_cn_map.get(args.region, args.region)} | 模式: {_m_txt}")
+        print(f"  路线: {_r_txt} | 坐骑: {args.mount_slot} 号位 | 日志保留: {args.log_retain_days} 天")
         print(f"  急停: 运行期间随时按 [{stop_name_preview}] 紧急停止（前台顶部有悬浮提示条）")
         print("--------------------------------------------------------")
         print("3 秒后自动开始...")
@@ -2004,7 +2530,7 @@ if __name__ == "__main__":
         with open(out_jsonl, "a", encoding="utf-8") as fo:
             fo.write(json.dumps(obj, ensure_ascii=False) + "\n")
 
-    mode_str = "OPEN_REAL_CHESTS(跳过宝箱怪)" if args.open_chests else ("VERIFY_ONLY(不开箱)" if args.verify_interact else "FLIGHT_ONLY")
+    mode_str = f"EGG_PICKUP({args.egg_tiers})" if args.eggs else ("OPEN_REAL_CHESTS(跳过宝箱怪)" if args.open_chests else ("VERIFY_ONLY(不开箱)" if args.verify_interact else "FLIGHT_ONLY"))
     reg_str = ("三图全选(山谷+弗利斯+夏露露村)" if is_all3 else "双图全选(山谷+弗利斯)") if is_all_regions else (f"{region_cfg['name']}(W{region_cfg['world_id']})" if region_cfg else (args.plan or "DEFAULT_TEST"))
     is_admin = bool(ctypes.windll.shell32.IsUserAnAdmin())
     run_t0 = time.time()
@@ -2016,10 +2542,11 @@ if __name__ == "__main__":
         "fly_ok": 0, "fly_fail": 0,
         "opened_real": 0, "open_fail": 0,
         "skipped_mimic": 0, "unspawned": 0,
+        "eggs_picked": 0, "eggs_skipped": 0,
         "stopped_by_hotkey": False,
     }
     hud = None
-    log(f"=== ChestRunner v1.1.0 Start (Admin={is_admin}, region={reg_str}, mode={mode_str}, radar_only={args.radar_only}, mount_slot={args.mount_slot}, stop_key={stop_key_name}, log_retain_days={args.log_retain_days}, pruned={pruned_cnt}) ===")
+    log(f"=== ChestRunner v1.2.0 Start (Admin={is_admin}, region={reg_str}, mode={mode_str}, radar_only={args.radar_only}, mount_slot={args.mount_slot}, stop_key={stop_key_name}, log_retain_days={args.log_retain_days}, pruned={pruned_cnt}) ===")
     log(f"[LOGS] text={run_log} | jsonl={out_jsonl}")
     try:
         t_flag_ts = time.time()
@@ -2033,7 +2560,7 @@ if __name__ == "__main__":
                 break
         if not telem_ready:
             log("ERR: 2.5秒内未收到游戏遥测数据！请确认：")
-            log("  1) 已在 AzurLuaModLoader 中安装并启用 world.radar.beta v1.1.0（已运行游戏请先重载一下）；")
+            log("  1) 已在 AzurLuaModLoader 中安装并启用 world.radar.beta v1.2.0（已运行游戏请先重载一下）；")
             log("  2) 游戏已进入大世界场景（不在标题/加载界面）；")
             log(f"  3) 遥测共享目录: {STATE_DIR}")
             sys.exit(1)
@@ -2126,7 +2653,41 @@ if __name__ == "__main__":
                     focus_game_window()
                     time.sleep(0.5)
 
-            if r_cfg["plan"]:
+            # Load all region teleporters early so both egg clustering and Smart-TP can use them
+            region_tps = []
+            if r_cfg.get("plan") and os.path.exists(r_cfg["plan"]):
+                try:
+                    with open(r_cfg["plan"], "r", encoding="utf-8") as _fp_tp:
+                        for _x in json.load(_fp_tp):
+                            if _x.get("kind") == "TP":
+                                region_tps.append((
+                                    _x["label"],
+                                    tuple(_x["xyz"]),
+                                    tuple(_x["icon_xyz"]) if _x.get("icon_xyz") else None,
+                                ))
+                except Exception:
+                    pass
+
+            if args.eggs:
+                live_eggs_init = read_live_eggs()
+                if r_cfg["world_id"] and live_eggs_init.get("worldId") != r_cfg["world_id"]:
+                    for _ in range(15):
+                        time.sleep(0.25)
+                        live_eggs_init = read_live_eggs()
+                        if live_eggs_init.get("worldId") == r_cfg["world_id"]:
+                            break
+                allowed_cats = resolve_egg_cats(args.egg_tiers)
+                t_now_pos = read_telem()
+                cpos = (t_now_pos["x"], t_now_pos["y"], t_now_pos["z"]) if t_now_pos else None
+                plan, emeta = build_egg_plan(
+                    live_eggs_init,
+                    region_tps,
+                    allowed_cats,
+                    cur_pos=cpos,
+                    sample_n=args.sample_per_region,
+                )
+                log(f"[EGG PLAN] {r_cfg['name']} 雷达共 {emeta['total_live']} 颗蛋 -> 筛选({args.egg_tiers})后 {emeta['kept_tp']} 个传送 + {emeta['kept_egg']} 颗蛋")
+            elif r_cfg["plan"]:
                 if args.sample_per_region > 0:
                     import random as _rnd
                     full_steps, _ = load_plan_steps(r_cfg["plan"], exclude_ids=r_cfg["exclude_ids"], radar_only=False)
@@ -2173,22 +2734,8 @@ if __name__ == "__main__":
             else:
                 plan = []
 
-            # Load all region teleporters for runtime Smart-TP on long legs
-            region_tps = []
-            if r_cfg.get("plan") and os.path.exists(r_cfg["plan"]):
-                try:
-                    with open(r_cfg["plan"], "r", encoding="utf-8") as _fp_tp:
-                        for _x in json.load(_fp_tp):
-                            if _x.get("kind") == "TP":
-                                region_tps.append((
-                                    _x["label"],
-                                    tuple(_x["xyz"]),
-                                    tuple(_x["icon_xyz"]) if _x.get("icon_xyz") else None,
-                                ))
-                except Exception:
-                    pass
 
-            total_fly_in_reg = sum(1 for s in plan if s[0] == "FLY")
+            total_fly_in_reg = sum(1 for s in plan if s[0] in ("FLY", "EGG"))
             done_fly_in_reg = 0
             skip_until_next_tp = False
 
@@ -2200,7 +2747,7 @@ if __name__ == "__main__":
                 if kind == "TP":
                     skip_until_next_tp = False
                     if hud:
-                        hud.update(f"{r_cfg['name']} ({done_fly_in_reg}/{total_fly_in_reg}) 传送:{label} | 已开:{stats['opened_real']}")
+                        hud.update(f"{r_cfg['name']} ({done_fly_in_reg}/{total_fly_in_reg}) 传送:{label} | " + (f"已捡蛋:{stats['eggs_picked']}" if args.eggs else f"已开:{stats['opened_real']}"))
                     t0 = time.time()
                     ok = ctrl.teleport_to(label, xyz, icon_xyz=icon_xyz)
                     if ok: stats["tp_ok"] += 1
@@ -2215,6 +2762,11 @@ if __name__ == "__main__":
                         stats["fly_fail"] += 1
                         record_out({"region": r_cfg["name"], "step": idx, "kind": "FLY", "label": label, "ok": False, "reason": "TP_FAILED"})
                         continue
+                    if kind == "EGG" and match_live_egg(xyz, read_live_eggs(), max_dist=6.0, live_id=icon_xyz) is None:
+                        log(f">>> [{r_cfg['name']} {idx}/{len(plan)}] {label} 已不在雷达列表中（可能同窝顺手已捡），直接跳过")
+                        stats["eggs_picked"] += 1
+                        record_out({"region": r_cfg["name"], "step": idx, "kind": "EGG", "label": label, "ok": True, "picked": True, "already_gone": True})
+                        continue
                     if not calibrated:
                         ctrl.calibrate_mouse()
                         calibrated = True
@@ -2227,7 +2779,7 @@ if __name__ == "__main__":
                         if d_from_tp + 90.0 < est_d:
                             log(f"[SMART TP] 目标 {label} 直飞需 {est_d:.0f}m -> 先传至最近传送点【{best_tp[0]}】(传后仅 {d_from_tp:.0f}m)")
                             if hud:
-                                hud.update(f"{r_cfg['name']} ({done_fly_in_reg}/{total_fly_in_reg}) 就近传送:{best_tp[0]} | 已开:{stats['opened_real']}")
+                                hud.update(f"{r_cfg['name']} ({done_fly_in_reg}/{total_fly_in_reg}) 就近传送:{best_tp[0]} | " + (f"已捡蛋:{stats['eggs_picked']}" if args.eggs else f"已开:{stats['opened_real']}"))
                             tp_ok = ctrl.teleport_to(best_tp[0], best_tp[1], icon_xyz=best_tp[2])
                             if tp_ok:
                                 stats["tp_ok"] += 1
@@ -2236,16 +2788,31 @@ if __name__ == "__main__":
                             else:
                                 stats["tp_fail"] += 1
                     if hud:
-                        hud.update(f"{r_cfg['name']} ({done_fly_in_reg}/{total_fly_in_reg}) {label} | 已开:{stats['opened_real']}")
+                        hud.update(f"{r_cfg['name']} ({done_fly_in_reg}/{total_fly_in_reg}) {label} | " + (f"已捡蛋:{stats['eggs_picked']}" if args.eggs else f"已开:{stats['opened_real']}"))
                     to_sec = max(45.0, min(95.0, est_d / 4.2 + 25.0))
-                    log(f">>> [{r_cfg['name']} {idx}/{len(plan)}] Flying to {label} {xyz} (est={est_d:.0f}m, to={to_sec:.0f}s) ...")
-                    res = ctrl.fly_to(label, xyz, cruise_y=cy, timeout_sec=to_sec)
+                    # For EGG mode: if already on foot and next egg is close (<25m) with small dy (<4m), walk directly!
+                    use_ground_chain = False
+                    if kind == "EGG" and t_cur and (not t_cur.get("mounted")) and est_d <= 25.0 and abs(xyz[1] - t_cur["y"]) <= 4.0:
+                        use_ground_chain = True
+                    if use_ground_chain:
+                        log(f">>> [{r_cfg['name']} {idx}/{len(plan)}] Walking to nearby egg {label} {xyz} (est={est_d:.1f}m) ...")
+                        res = ctrl.walk_to(label, xyz, timeout_sec=35.0)
+                    else:
+                        log(f">>> [{r_cfg['name']} {idx}/{len(plan)}] Flying to {label} {xyz} (est={est_d:.0f}m, to={to_sec:.0f}s) ...")
+                        res = ctrl.fly_to(label, xyz, cruise_y=cy, timeout_sec=to_sec)
                     res["region"] = r_cfg["name"]
                     res["step"] = idx
-                    res["kind"] = "FLY"
+                    res["kind"] = kind
                     if res.get("ok"):
                         stats["fly_ok"] += 1
-                        if args.open_chests or args.verify_interact:
+                        if kind == "EGG":
+                            einfo = ctrl.pickup_egg(label, xyz, live_id=icon_xyz, max_attempts=3)
+                            res.update(einfo)
+                            if einfo.get("picked"):
+                                stats["eggs_picked"] += 1
+                            else:
+                                stats["eggs_skipped"] += 1
+                        elif args.open_chests or args.verify_interact:
                             live_data = read_live_chests()
                             hit = match_live_chest(xyz, live_data, max_dist=8.5)
                             if hit:
@@ -2288,9 +2855,9 @@ if __name__ == "__main__":
         if os.path.exists(ACTIVE_FLAG):
             os.remove(ACTIVE_FLAG)
         total_sec = round(time.time() - run_t0, 1)
-        log(f"=== RUN SUMMARY | 区域={stats['region']} | 模式={stats['mode']} | 耗时={total_sec}s ({total_sec/60:.1f}m) | 传送={stats['tp_ok']}/{stats['tp_ok']+stats['tp_fail']} | 抵达={stats['fly_ok']}/{stats['fly_ok']+stats['fly_fail']} | 已开真宝箱={stats['opened_real']} | 开箱失败={stats['open_fail']} | 跳过宝箱怪={stats['skipped_mimic']} | 无箱点位={stats['unspawned']} | 急停({stop_key_name})={stats['stopped_by_hotkey']} ===")
+        log(f"=== RUN SUMMARY | 区域={stats['region']} | 模式={stats['mode']} | 耗时={total_sec}s ({total_sec/60:.1f}m) | 传送={stats['tp_ok']}/{stats['tp_ok']+stats['tp_fail']} | 抵达={stats['fly_ok']}/{stats['fly_ok']+stats['fly_fail']} | 已开真宝箱={stats['opened_real']} | 开箱失败={stats['open_fail']} | 已捡蛋={stats['eggs_picked']} | 跳过蛋={stats['eggs_skipped']} | 跳过宝箱怪={stats['skipped_mimic']} | 无箱点位={stats['unspawned']} | 急停({stop_key_name})={stats['stopped_by_hotkey']} ===")
         log(f"=== 日志已保存: {run_log} ===")
-        log("=== ChestRunner v1.1.0 Exit ===")
+        log("=== ChestRunner v1.2.0 Exit ===")
         if interactive_mode:
             minimize_own_console(restore=True)
             try:

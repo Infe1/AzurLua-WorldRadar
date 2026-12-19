@@ -1,5 +1,7 @@
 # Packaged release artifacts (upload to GitHub Releases instead of committing)
 dist/
+build/
+logs/
 *.zip
 
 # Local runtime / user config / editor files

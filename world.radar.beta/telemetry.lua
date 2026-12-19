@@ -421,6 +421,15 @@ local function maybeExportLiveChests(wid)
             local mr = rawget(_G, "__AZURLUA_MY_RADAR") or rawget(_G, "__AZURLUA_WORLD_RADAR_BETA")
             if not (mr and mr.worldItems) then return end
             local rows = {}
+            local eggRows = {}
+            local filteredSet = {}
+            if mr.filteredItems then
+                for _, fit in ipairs(mr.filteredItems) do
+                    if fit.id ~= nil then
+                        filteredSet[tostring(fit.id)] = true
+                    end
+                end
+            end
             for _, it in ipairs(mr.worldItems) do
                 if it.cat == "chest_daily" or it.cat == "chest_mimic" then
                     rows[#rows+1] = string.format(
@@ -428,9 +437,18 @@ local function maybeExportLiveChests(wid)
                         tostring(it.id or 0), tostring(it.map or wid), tostring(it.cat),
                         tostring(it.spawner or 0), it.x or 0, it.y or 0, it.z or 0
                     )
+                elseif it.kind == "dyn_egg" or it.kind == "fixed_egg" then
+                    local en = filteredSet[tostring(it.id or 0)] and "true" or "false"
+                    eggRows[#eggRows+1] = string.format(
+                        '{"id":"%s","map":%s,"kind":"%s","cat":"%s","name":"%s","en":%s,"x":%.2f,"y":%.2f,"z":%.2f}',
+                        jsonEsc(tostring(it.id or 0)), tostring(it.map or wid),
+                        jsonEsc(tostring(it.kind or "")), jsonEsc(tostring(it.cat or "")),
+                        jsonEsc(tostring(it.name or "")), en, it.x or 0, it.y or 0, it.z or 0
+                    )
                 end
             end
             File.WriteAllText(_NAV_STATE_DIR .. "\\live_daily_chests.json", '{"worldId":' .. tostring(wid) .. ',"items":[' .. table.concat(rows, ",") .. ']}')
+            File.WriteAllText(_NAV_STATE_DIR .. "\\live_eggs.json", '{"worldId":' .. tostring(wid) .. ',"items":[' .. table.concat(eggRows, ",") .. ']}')
         end)
     end
 end
@@ -587,11 +605,48 @@ rawset(_G, "__NAV_TELEM_STEP", function()
         end
     end
 
+    local inGameplay = true
+    local uiDebug = ""
+    local cursorVis = false
+    local uiPopup = false
+    local uiPages = ""
+    pcall(function()
+        cursorVis = (U.Cursor.visible == true)
+    end)
+    pcall(function()
+        local mr = rawget(_G, "__AZURLUA_WORLD_RADAR_BETA")
+        if mr then
+            if mr.cachedInGameplay ~= nil then inGameplay = mr.cachedInGameplay and true or false end
+            if mr.uiDebug then uiDebug = tostring(mr.uiDebug) end
+        end
+    end)
+    pcall(function()
+        local mgr = CS.Azur.Gameplay.UIManager
+        local vals = CS.System.Enum.GetValues(typeof(CS.Azur.Gameplay.EUIGroup))
+        local plist = {}
+        for i = 0, vals.Length - 1 do
+            local g = vals:GetValue(i)
+            local okP, top = pcall(mgr.GetShowedTopPage, g)
+            if okP and top ~= nil then
+                local tn = (type(top) == "string") and top or (top.pageName or tostring(top))
+                if tn and tn ~= "" and tn ~= "pageMainCity" and tn ~= "pageFps" and tn ~= "pageMiniMap" and tn ~= "pageHud" then
+                    plist[#plist + 1] = tostring(g) .. ":" .. tostring(tn)
+                    if not bmOpen then
+                        uiPopup = true
+                    end
+                end
+            end
+        end
+        uiPages = table.concat(plist, ";")
+    end)
+
     return string.format(
-        '{"worldId":%d,"hasHero":%s,"mounted":%s,"flying":%s,"gliding":%s,"inBattle":%s,"checkBattle":%s,"canMount":%s,"x":%.2f,"y":%.2f,"z":%.2f,"yaw":%.1f,"pitch":%.1f,"losClear":%s,"rays":{"F":%.1f,"FL":%.1f,"FR":%.1f,"UP":%.1f,"DN":%.1f},"bigmap":{"open":%s,"sw":%d,"sh":%d,"tp_x":%.1f,"tp_y":%.1f,"btn_x":%.1f,"btn_y":%.1f,"pop_x":%.1f,"pop_y":%.1f,"title":"%s","wb_x":%.1f,"wb_y":%.1f,"wm_open":%s,"domains":%s},"interact":%s,"mount":%s}',
+        '{"worldId":%d,"hasHero":%s,"mounted":%s,"flying":%s,"gliding":%s,"inBattle":%s,"checkBattle":%s,"canMount":%s,"inGameplay":%s,"cursorVis":%s,"uiPopup":%s,"uiPages":"%s","uiDebug":"%s","x":%.2f,"y":%.2f,"z":%.2f,"yaw":%.1f,"pitch":%.1f,"losClear":%s,"rays":{"F":%.1f,"FL":%.1f,"FR":%.1f,"UP":%.1f,"DN":%.1f},"bigmap":{"open":%s,"sw":%d,"sh":%d,"tp_x":%.1f,"tp_y":%.1f,"btn_x":%.1f,"btn_y":%.1f,"pop_x":%.1f,"pop_y":%.1f,"title":"%s","wb_x":%.1f,"wb_y":%.1f,"wm_open":%s,"domains":%s},"interact":%s,"mount":%s}',
         wid, hasHero and "true" or "false",
         mounted and "true" or "false", flying and "true" or "false", gliding and "true" or "false",
         inBattle and "true" or "false", checkBattle and "true" or "false", canMount and "true" or "false",
+        inGameplay and "true" or "false", cursorVis and "true" or "false", uiPopup and "true" or "false",
+        jsonEsc(uiPages), jsonEsc(uiDebug),
         px, py, pz, yaw, pitch, losClear and "true" or "false",
         rF, rFL, rFR, rUP, rDN,
         bmOpen and "true" or "false", sw, sh, tsx, tsy, bsx, bsy, popx, popy,
