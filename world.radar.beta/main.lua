@@ -3,6 +3,7 @@ local bridge = require('bridge')
 local hotkey = require('hotkey')
 
 local environment, probeElapsed, tickElapsed, syncElapsed, lastSig, lastStatus, lastSyncPayload
+local telemElapsed, telemLoaded, telemFile, telemActiveFlag = 0, false, nil, nil
 local visibleOverride = nil
 local cachedFocused = true
 local checkToggleKey = hotkey.new()
@@ -38,6 +39,10 @@ function mod.on_start(ctx)
   lastSyncPayload = nil
   lastStatus = nil
   visibleOverride = nil
+  telemElapsed = 0
+  telemLoaded = false
+  telemFile = nil
+  telemActiveFlag = nil
   ctx.report('ready', '等待游戏世界就绪')
 end
 
@@ -52,6 +57,7 @@ function mod.on_tick(ctx, dt)
     if not ok or not env then return end
     environment = env
     execute(ctx, require('render'))
+    return
   end
 
   local focused = cachedFocused
@@ -66,6 +72,43 @@ function mod.on_tick(ctx, dt)
     if cur == nil then cur = ctx.setting('enabled_on_start', true) end
     visibleOverride = not cur
     lastSig = nil
+  end
+
+
+  -- [v1.1.0] Built-in read-only telemetry bridge for ChestRunner (0 cost when active.flag absent)
+  telemElapsed = telemElapsed + step
+  if telemElapsed >= 0.10 then
+    telemElapsed = 0
+    local g = ctx.game
+    if not telemFile then
+      telemFile = g.find('System.IO', 'File')
+    end
+    if not telemActiveFlag then
+      local lad = (os and os.getenv) and os.getenv('LOCALAPPDATA') or nil
+      if not lad or lad == '' then
+        local okEnv, rowsEnv = pcall(execute, ctx, 'return CS.System.Environment.GetFolderPath(CS.System.Environment.SpecialFolder.LocalApplicationData)')
+        if okEnv and rowsEnv and type(rowsEnv[1]) == 'string' and rowsEnv[1] ~= '' then
+          lad = rowsEnv[1]
+        end
+      end
+      if lad and lad ~= '' then
+        telemActiveFlag = lad .. '\\AzurChestRunner\\state\\active.flag'
+      end
+    end
+    if telemFile and telemActiveFlag then
+      local isActive = g.invoke(telemFile, 'Exists', {'System.String'}, telemActiveFlag)
+      if isActive then
+        if not telemLoaded then
+          local okL = pcall(execute, ctx, require('telemetry'))
+          if okL then telemLoaded = true end
+          return
+        end
+        if telemLoaded then
+          pcall(execute, ctx, 'local r=__NAV_TELEM_STEP(); if r then CS.System.IO.File.WriteAllText(__NAV_TELEM_OUT, r) end')
+          if lastSig then return end
+        end
+      end
+    end
   end
 
   tickElapsed = tickElapsed + step
@@ -150,8 +193,10 @@ function mod.on_tick(ctx, dt)
   local sig = table.concat(parts, ',')
 
   if sig ~= lastSig then
+    local firstCfg = (lastSig == nil)
     execute(ctx, 'assert(__AZURLUA_WORLD_RADAR_BETA).configure({' .. sig .. '})')
     lastSig = sig
+    if firstCfg then return end
   end
 
   local ok, rows = pcall(execute, ctx, 'local s=assert(__AZURLUA_WORLD_RADAR_BETA);if s.error then error(s.error) end;return s.chestCount or 0,s.dailyChestCount or 0,s.mimicCount or 0,s.dynEggCount or 0,s.fixedEggCount or 0,s.visibleTotal or 0,s.hudActiveCount or 0,s.curMapId or 0,s.routeCount or 0,CS.UnityEngine.Application.isFocused,s.avgMs or 0')
