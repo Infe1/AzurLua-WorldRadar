@@ -22,6 +22,7 @@ import math
 import os
 import sys
 import time
+import traceback
 
 IS_FROZEN = getattr(sys, "frozen", False)
 EXE_DIR = os.path.dirname(sys.executable) if IS_FROZEN else os.path.dirname(os.path.abspath(__file__))
@@ -784,6 +785,27 @@ def read_telem():
             time.sleep(0.02)
     return None
 
+def write_target(content: str):
+    """Write TARGET_TXT atomically with retry so concurrent Lua reads on Windows never raise PermissionError."""
+    tmp_path = TARGET_TXT + ".tmp"
+    last_err = None
+    for attempt in range(6):
+        try:
+            with open(tmp_path, "w", encoding="utf-8") as f:
+                f.write(content)
+            os.replace(tmp_path, TARGET_TXT)
+            return True
+        except OSError as e:
+            last_err = e
+            time.sleep(0.04 * (attempt + 1))
+    try:
+        with open(TARGET_TXT, "w", encoding="utf-8") as f:
+            f.write(content)
+        return True
+    except OSError as e:
+        log(f"[WARN] write_target failed after retries: {e} (prev={last_err})")
+        return False
+
 def wrap_deg(a):
     return (a + 180.0) % 360.0 - 180.0
 
@@ -960,8 +982,7 @@ class ClosedLoopController:
             return True
 
         log(f"[MAP SWITCH] 自动切换大地图 -> {target_name} (W{target_wid}, 入口传送点: {tp_name}) ...")
-        with open(TARGET_TXT, "w", encoding="utf-8") as f:
-            f.write(f"{tx:.2f},{ty:.2f},{tz:.2f},{tx:.2f},{tz:.2f},{tp_name},{target_wid}")
+        write_target(f"{tx:.2f},{ty:.2f},{tz:.2f},{tx:.2f},{tz:.2f},{tp_name},{target_wid}")
         time.sleep(0.15)
 
         self.release_all()
@@ -1144,8 +1165,7 @@ class ClosedLoopController:
             return True
 
         log(f"[TP] Auto-teleporting to {tp_name} ({tx:.1f}, {ty:.1f}, {tz:.1f})" + (f" [icon=({ix:.1f},{iz:.1f})]" if icon_xyz else "") + " ...")
-        with open(TARGET_TXT, "w", encoding="utf-8") as f:
-            f.write(f"{tx:.2f},{ty:.2f},{tz:.2f},{ix:.2f},{iz:.2f},{tp_name}")
+        write_target(f"{tx:.2f},{ty:.2f},{tz:.2f},{ix:.2f},{iz:.2f},{tp_name}")
         time.sleep(0.15)
 
         # 1. Release any held keys. Do NOT force-land (airborne M & TP work natively and avoid ground mob aggro!).
@@ -1559,8 +1579,7 @@ class ClosedLoopController:
 
     def fly_to(self, label, goal_xyz, cruise_y=None, timeout_sec=32.0):
         gx, gy, gz = goal_xyz
-        with open(TARGET_TXT, "w", encoding="utf-8") as f:
-            f.write(f"{gx:.2f},{gy:.2f},{gz:.2f}")
+        write_target(f"{gx:.2f},{gy:.2f},{gz:.2f}")
         time.sleep(0.18)
 
         t_pre = read_telem()
@@ -1573,7 +1592,7 @@ class ClosedLoopController:
         if t_after_m and (not t_after_m.get("mounted")) and (not is_in_battle(t_after_m)):
             if t_after_m.get("canMount", True):
                 log(f"  [MOUNT] 上坐骑未成功但当前允许骑乘 -> 轻移脱开障碍后重试一次...")
-                tap_key("backward", 0.35)
+                tap_key("back", 0.35)
                 time.sleep(0.2)
                 self.ensure_flying()
                 t_after_m = read_telem()
@@ -2305,7 +2324,7 @@ class ClosedLoopController:
                         # Already inside/beside the nest (d2d <= 1.5m): tap W toward egg to face body at it;
                         # if still no prompt (e.g. standing right on top of egg), step back slightly then face forward again.
                         if nudge_idx % 3 == 1:
-                            tap_key("backward", 0.16)
+                            tap_key("back", 0.16)
                             time.sleep(0.08)
                         tap_key("forward", 0.14)
                         nudge_idx += 1
@@ -2411,10 +2430,10 @@ if __name__ == "__main__":
             params = "" if IS_FROZEN else f'"{os.path.abspath(__file__)}"'
             ctypes.windll.shell32.ShellExecuteW(None, "runas", sys.executable, params, EXE_DIR, 1)
             sys.exit(0)
-        os.system("title ChestRunner v1.2.0")
+        os.system("title ChestRunner v1.2.1")
         print("========================================================")
-        print("  蓝色星原：旅谣 自动日常宝箱工具 v1.2.0")
-        print("  零写内存｜配合 world.radar.beta v1.2.0")
+        print("  蓝色星原：旅谣 自动日常宝箱工具 v1.2.1")
+        print("  零写内存｜配合 world.radar.beta v1.2.0+")
         print("  推荐 1 号位放置飞行坐骑：森彩灵蝶 / 怯影之翼")
         print("========================================================")
         print()
@@ -2546,7 +2565,7 @@ if __name__ == "__main__":
         "stopped_by_hotkey": False,
     }
     hud = None
-    log(f"=== ChestRunner v1.2.0 Start (Admin={is_admin}, region={reg_str}, mode={mode_str}, radar_only={args.radar_only}, mount_slot={args.mount_slot}, stop_key={stop_key_name}, log_retain_days={args.log_retain_days}, pruned={pruned_cnt}) ===")
+    log(f"=== ChestRunner v1.2.1 Start (Admin={is_admin}, region={reg_str}, mode={mode_str}, radar_only={args.radar_only}, mount_slot={args.mount_slot}, stop_key={stop_key_name}, log_retain_days={args.log_retain_days}, pruned={pruned_cnt}) ===")
     log(f"[LOGS] text={run_log} | jsonl={out_jsonl}")
     try:
         t_flag_ts = time.time()
@@ -2560,7 +2579,7 @@ if __name__ == "__main__":
                 break
         if not telem_ready:
             log("ERR: 2.5秒内未收到游戏遥测数据！请确认：")
-            log("  1) 已在 AzurLuaModLoader 中安装并启用 world.radar.beta v1.2.0（已运行游戏请先重载一下）；")
+            log("  1) 已在 AzurLuaModLoader 中安装并启用 world.radar.beta v1.2.0+（已运行游戏请先重载一下）；")
             log("  2) 游戏已进入大世界场景（不在标题/加载界面）；")
             log(f"  3) 遥测共享目录: {STATE_DIR}")
             sys.exit(1)
@@ -2749,7 +2768,15 @@ if __name__ == "__main__":
                     if hud:
                         hud.update(f"{r_cfg['name']} ({done_fly_in_reg}/{total_fly_in_reg}) 传送:{label} | " + (f"已捡蛋:{stats['eggs_picked']}" if args.eggs else f"已开:{stats['opened_real']}"))
                     t0 = time.time()
-                    ok = ctrl.teleport_to(label, xyz, icon_xyz=icon_xyz)
+                    try:
+                        ok = ctrl.teleport_to(label, xyz, icon_xyz=icon_xyz)
+                    except Exception as e:
+                        log(f"[ERR] TP step {idx} ({label}) exception: {e}\n{traceback.format_exc()}")
+                        try:
+                            ctrl.release_all()
+                        except Exception:
+                            pass
+                        ok = False
                     if ok: stats["tp_ok"] += 1
                     else: stats["tp_fail"] += 1
                     record_out({"region": r_cfg["name"], "step": idx, "kind": "TP", "label": label, "ok": ok, "elapsed": round(time.time() - t0, 2)})
@@ -2796,10 +2823,26 @@ if __name__ == "__main__":
                         use_ground_chain = True
                     if use_ground_chain:
                         log(f">>> [{r_cfg['name']} {idx}/{len(plan)}] Walking to nearby egg {label} {xyz} (est={est_d:.1f}m) ...")
-                        res = ctrl.walk_to(label, xyz, timeout_sec=35.0)
+                        try:
+                            res = ctrl.walk_to(label, xyz, timeout_sec=35.0)
+                        except Exception as e:
+                            log(f"[ERR] walk_to step {idx} ({label}) exception: {e}\n{traceback.format_exc()}")
+                            try:
+                                ctrl.release_all()
+                            except Exception:
+                                pass
+                            res = {"ok": False, "reason": f"EXCEPTION:{type(e).__name__}", "label": label}
                     else:
                         log(f">>> [{r_cfg['name']} {idx}/{len(plan)}] Flying to {label} {xyz} (est={est_d:.0f}m, to={to_sec:.0f}s) ...")
-                        res = ctrl.fly_to(label, xyz, cruise_y=cy, timeout_sec=to_sec)
+                        try:
+                            res = ctrl.fly_to(label, xyz, cruise_y=cy, timeout_sec=to_sec)
+                        except Exception as e:
+                            log(f"[ERR] fly_to step {idx} ({label}) exception: {e}\n{traceback.format_exc()}")
+                            try:
+                                ctrl.release_all()
+                            except Exception:
+                                pass
+                            res = {"ok": False, "reason": f"EXCEPTION:{type(e).__name__}", "label": label}
                     res["region"] = r_cfg["name"]
                     res["step"] = idx
                     res["kind"] = kind
@@ -2849,15 +2892,24 @@ if __name__ == "__main__":
                         stats["stopped_by_hotkey"] = True
                         break
                     time.sleep(0.35)
+    except Exception as e:
+        log(f"[FATAL] Unhandled exception in main loop: {e}\n{traceback.format_exc()}")
+        try:
+            ctrl.release_all()
+        except Exception:
+            pass
     finally:
         if hud:
             hud.close()
         if os.path.exists(ACTIVE_FLAG):
-            os.remove(ACTIVE_FLAG)
+            try:
+                os.remove(ACTIVE_FLAG)
+            except Exception:
+                pass
         total_sec = round(time.time() - run_t0, 1)
         log(f"=== RUN SUMMARY | 区域={stats['region']} | 模式={stats['mode']} | 耗时={total_sec}s ({total_sec/60:.1f}m) | 传送={stats['tp_ok']}/{stats['tp_ok']+stats['tp_fail']} | 抵达={stats['fly_ok']}/{stats['fly_ok']+stats['fly_fail']} | 已开真宝箱={stats['opened_real']} | 开箱失败={stats['open_fail']} | 已捡蛋={stats['eggs_picked']} | 跳过蛋={stats['eggs_skipped']} | 跳过宝箱怪={stats['skipped_mimic']} | 无箱点位={stats['unspawned']} | 急停({stop_key_name})={stats['stopped_by_hotkey']} ===")
         log(f"=== 日志已保存: {run_log} ===")
-        log("=== ChestRunner v1.2.0 Exit ===")
+        log("=== ChestRunner v1.2.1 Exit ===")
         if interactive_mode:
             minimize_own_console(restore=True)
             try:

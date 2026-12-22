@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.2.1] - 2026-12-22
+
+### Fixed
+- **修复骑乘脱困后退键名拼写错误导致的中途闪退**：`chest_runner.py` 中两处 `tap_key("backward", ...)` 修正为配置键名 `"back"`，彻底解决连续上坐骑失败触发“轻移脱开障碍”或蛋巢边缘微调时抛出 `KeyError` 静默退出的问题。
+- **修复写入 `target.txt` 与 Lua 读文件撞锁导致的随机崩退**：新增 `write_target()`，改为临时文件 + `os.replace()` 原子替换并带自动重试，替换全部 3 处裸 `open(TARGET_TXT, "w")`，避免与游戏内 `telemetry.lua` 并发读取冲突触发 `PermissionError`。
+- **补全主循环与入口异常保护与完整日志**：单步执行（传送 / 步行 / 飞行）新增异常捕获，遇到意外时记录完整 traceback、自动松开全部按键并继续后续点位，不再静默跳到 `RUN SUMMARY` 中断整轮跑图；外层入口亦记录 `[FATAL]` 堆栈并安全清理 `active.flag`。
+
+> 注：本版仅更新 `ChestRunner.exe`（Lua 模组 `world.radar.beta` 核心逻辑与 `v1.2.0` 一致），已安装 `v1.2.0` 模组的用户可直接只替换 `ChestRunner.exe`。
+
 ## [1.2.0] - 2026-12-19
 
 ### Added

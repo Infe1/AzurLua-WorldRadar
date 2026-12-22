@@ -12,7 +12,7 @@
 > **Educational and research purposes only. Unofficial project; use at your own risk. No warranty or liability to the fullest extent permitted by applicable law.** 完整条款见 [DISCLAIMER.md](DISCLAIMER.md)。
 
 > [!NOTE]
-> **当前版本：`v1.2.0`** — 完全独立运行，前置仅依赖 **AzurLua Mod Loader (`api=azlua1`)**。如需日服 / 多服双代理兼容加载器，见配套仓库 [AzurLua-JP-Pack](https://github.com/Infe1/AzurLua-JP-Pack)。
+> **当前版本：`v1.2.1`** — 完全独立运行，前置仅依赖 **AzurLua Mod Loader (`api=azlua1`)**。如需日服 / 多服双代理兼容加载器，见配套仓库 [AzurLua-JP-Pack](https://github.com/Infe1/AzurLua-JP-Pack)。
 
 ## 核心特性
 
@@ -31,16 +31,16 @@
 
 ## 下载与安装
 
-前往本仓库 **Releases** 下载 `v1.2.0` 资产（建议核对 `SHA256SUMS.txt`）：
+前往本仓库 **Releases** 下载 `v1.2.1` 资产（建议核对 `SHA256SUMS.txt`）：
 
 | 资产 | 说明 |
 | --- | --- |
-| `world.radar.beta-v1.2.0.zip` | 仅雷达模组本体（在 AzurLua Mod Manager 中直接导入启用） |
-| `world.radar.beta_v1.2.0_ChestRunner.zip` | 完整整合包（含 `world.radar.beta_v1.2.0.zip` + `ChestRunner.exe` 免 Python 单文件版 + `使用说明.md`） |
+| `world.radar.beta-v1.2.1.zip` | 仅雷达模组本体（在 AzurLua Mod Manager 中直接导入启用） |
+| `world.radar.beta_v1.2.1_ChestRunner.zip` | 完整整合包（含 `world.radar.beta_v1.2.1.zip` + `ChestRunner.exe` 免 Python 单文件版 + `使用说明.md`） |
 | `SHA256SUMS.txt` | 发布文件 SHA-256 校验值 |
 
 1. 确保本地已安装可用的 **AzurLua Mod Loader**（支持 `api=azlua1`）。
-2. 打开 **AzurLua Mod Manager**，点击 **导入 Lua 模组** 并选择 `world.radar.beta-v1.2.0.zip`，勾选启用。
+2. 打开 **AzurLua Mod Manager**，点击 **导入 Lua 模组** 并选择 `world.radar.beta-v1.2.1.zip`，勾选启用。
 3. 进入游戏大世界即生效，默认按 **`F6`** 显隐雷达（可在配置界面重绑）。
 4. 如需使用自动开箱或自动捡奇波蛋，以管理员权限双击运行 `ChestRunner.exe` 按提示选择模式与区域即可。
 
