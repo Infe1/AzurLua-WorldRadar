@@ -12,7 +12,7 @@
 > **Educational and research purposes only. Unofficial project; use at your own risk. No warranty or liability to the fullest extent permitted by applicable law.** 完整条款见 [DISCLAIMER.md](DISCLAIMER.md)。
 
 > [!NOTE]
-> **当前版本：`v1.3.2`** — 完全独立运行，前置仅依赖 **AzurLua Mod Loader (`api=azlua1`)**。如需日服 / 多服双代理兼容加载器，见配套仓库 [AzurLua-JP-Pack](https://github.com/Infe1/AzurLua-JP-Pack)。
+> **当前版本：`v1.3.3`** — 完全独立运行，前置仅依赖 **AzurLua Mod Loader (`api=azlua1`)**。如需日服 / 多服双代理兼容加载器，见配套仓库 [AzurLua-JP-Pack](https://github.com/Infe1/AzurLua-JP-Pack)。
 
 ## 核心特性
 
@@ -23,7 +23,7 @@
 - **内置大地图 + 小地图自动路线规划**：
   - 4 种路线目标模式，大地图与小地图双端连线，自动计算最近传送点与 3D HUD 引导。
 - **可选配套工具 · ChestRunner（零改内存自动开箱 & 自动捡奇波蛋）**：
-  - `world.radar.beta v1.3.2` 内置按需只读遥测 `telemetry.lua`（未启动 `ChestRunner` 时零开销），搭配 `ChestRunner.exe` 实现全自动跨图连跑：
+  - `world.radar.beta v1.3.3` 内置按需只读遥测 `telemetry.lua`（未启动 `ChestRunner` 时零开销），搭配 `ChestRunner.exe` 实现全自动跨图连跑：
     - **自动开日常真宝箱**：一键三图连跑（**新芽山谷 / 弗利斯城邦 / 夏露露村**），严格跳过宝箱怪、夏露露村每箱重传与楼梯精准步行、雷达二次确认防漏开，并**默认开启单轮自动补漏**。
     - **自动捡奇波蛋**：一键双图连跑（**新芽山谷 / 弗利斯城邦**），默认**跟随游戏内雷达勾选（所见即所捡）**，支持空中 2D 精确定位直按 `T` 快速落巢、自动关闭“获得！”弹窗、同窝多蛋智能续捡与默认单轮自动补漏。
     - **全地形洞窟、手工节点与防卡死导航**：内置三引擎洞口寻路、步行悬崖/桥面防坠保护、空中盘旋熔断（`ANTI-ORBIT`）、脱困平行绕墙（`SIDE-PASS`）、大地图防抢点与残留 UI 自动清理、热加载手工必经节点（`custom_waypoints.json`）与三层级坐骑自适应。
@@ -32,16 +32,16 @@
 
 ## 下载与安装
 
-前往本仓库 **Releases** 下载 `v1.3.2` 资产（建议核对 `SHA256SUMS.txt`）：
+前往本仓库 **Releases** 下载 `v1.3.3` 资产（建议核对 `SHA256SUMS.txt`）：
 
 | 资产 | 说明 |
 | --- | --- |
-| `world.radar.beta-v1.3.2.zip` | 仅雷达模组本体（在 AzurLua Mod Manager 中直接导入启用） |
-| `world.radar.beta_v1.3.2_ChestRunner.zip` | 完整整合包（含 `world.radar.beta-v1.3.2.zip` + `ChestRunner.exe` + `custom_waypoints.json` + `使用说明.md`） |
+| `world.radar.beta-v1.3.3.zip` | 仅雷达模组本体（在 AzurLua Mod Manager 中直接导入启用） |
+| `world.radar.beta_v1.3.3_ChestRunner.zip` | 完整整合包（含 `world.radar.beta-v1.3.3.zip` + `ChestRunner.exe` + `custom_waypoints.json` + `使用说明.md`） |
 | `SHA256SUMS.txt` | 发布文件 SHA-256 校验值 |
 
 1. 确保本地已安装可用的 **AzurLua Mod Loader**（支持 `api=azlua1`）。
-2. 打开 **AzurLua Mod Manager**，点击 **导入 Lua 模组** 并选择 `world.radar.beta-v1.3.2.zip`，勾选启用。
+2. 打开 **AzurLua Mod Manager**，点击 **导入 Lua 模组** 并选择 `world.radar.beta-v1.3.3.zip`，勾选启用。
 3. 进入游戏大世界即生效，默认按 **`F6`** 显隐雷达（可在配置界面重绑）。
 4. 如需使用自动开箱或自动捡奇波蛋，以管理员权限双击运行 `ChestRunner.exe` 按提示选择模式与区域即可。
 

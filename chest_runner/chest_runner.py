@@ -2489,7 +2489,10 @@ class ClosedLoopController:
                         time.sleep(0.65)
                     t_walk = time.time()
                     nudge_idx = 0
-                    while time.time() - t_walk < 4.5 and not is_stop_pressed():
+                    walk_anchor_pos = (t["x"], t["y"], t["z"])
+                    walk_anchor_t = t_walk
+                    jump_tries = 0
+                    while time.time() - t_walk < 5.0 and not is_stop_pressed():
                         t = read_telem()
                         if not t:
                             time.sleep(0.06)
@@ -2527,6 +2530,24 @@ class ClosedLoopController:
                         if abs(err) > 4.0:
                             move_mouse_rel(max(-45.0, min(45.0, err * self.px_per_deg * 0.45)), 0)
                         self.hold("forward", abs(err) < 42.0)
+                        # Low-fence / curb vaulting: if ground walk stalls > 0.85s while still > 1.6m from chest, hop over it!
+                        now_w = time.time()
+                        if now_w - walk_anchor_t >= 0.85:
+                            cur_w = (t["x"], t["y"], t["z"])
+                            if d2d > 1.6 and math.dist(cur_w, walk_anchor_pos) < 0.45:
+                                rays_w = t.get("rays") or {}
+                                if rays_w.get("FDN", 3.0) < 6.0:
+                                    if jump_tries < 2:
+                                        jump_tries += 1
+                                        log(f"  [OPEN] {label} -> ground walk blocked (d2d={d2d:.1f}m), hopping over fence/curb #{jump_tries}")
+                                        tap_key("ascend", 0.10)
+                                    else:
+                                        strafe_k = "right" if rays_w.get("FR", 0.0) >= rays_w.get("FL", 0.0) else "left"
+                                        log(f"  [OPEN] {label} -> still blocked (d2d={d2d:.1f}m), sidestep({strafe_k}) + hop")
+                                        self.hold(strafe_k, True); time.sleep(0.42); self.hold(strafe_k, False)
+                                        tap_key("ascend", 0.10)
+                            walk_anchor_pos = cur_w
+                            walk_anchor_t = now_w
                         time.sleep(0.08)
                     self.release_all()
                 else:
@@ -3110,9 +3131,9 @@ if __name__ == "__main__":
             params = "" if IS_FROZEN else f'"{os.path.abspath(__file__)}"'
             ctypes.windll.shell32.ShellExecuteW(None, "runas", sys.executable, params, EXE_DIR, 1)
             sys.exit(0)
-        os.system("title ChestRunner v1.3.2")
+        os.system("title ChestRunner v1.3.3")
         print("========================================================")
-        print("  蓝色星原：旅谣 自动日常宝箱工具 v1.3.2")
+        print("  蓝色星原：旅谣 自动日常宝箱工具 v1.3.3")
         print("  零写内存｜配合 world.radar.beta v1.3.0+｜默认自动补漏1次")
         print("  推荐 1 号位放置飞行坐骑：森彩灵蝶 / 怯影之翼")
         print("========================================================")
@@ -3249,7 +3270,7 @@ if __name__ == "__main__":
         "stopped_by_hotkey": False,
     }
     hud = None
-    log(f"=== ChestRunner v1.3.2 Start (Admin={is_admin}, region={reg_str}, mode={mode_str}, radar_only={args.radar_only}, auto_retry={auto_retry_enabled}, mount_slot={args.mount_slot}, stop_key={stop_key_name}, log_retain_days={args.log_retain_days}, pruned={pruned_cnt}) ===")
+    log(f"=== ChestRunner v1.3.3 Start (Admin={is_admin}, region={reg_str}, mode={mode_str}, radar_only={args.radar_only}, auto_retry={auto_retry_enabled}, mount_slot={args.mount_slot}, stop_key={stop_key_name}, log_retain_days={args.log_retain_days}, pruned={pruned_cnt}) ===")
     log(f"[LOGS] text={run_log} | jsonl={out_jsonl}")
     try:
         t_flag_ts = time.time()
@@ -3642,7 +3663,7 @@ if __name__ == "__main__":
         total_sec = round(time.time() - run_t0, 1)
         log(f"=== RUN SUMMARY | 区域={stats['region']} | 模式={stats['mode']} | 耗时={total_sec}s ({total_sec/60:.1f}m) | 传送={stats['tp_ok']}/{stats['tp_ok']+stats['tp_fail']} | 抵达={stats['fly_ok']}/{stats['fly_ok']+stats['fly_fail']} | 已开真宝箱={stats['opened_real']} | 开箱失败={stats['open_fail']} | 已捡蛋={stats['eggs_picked']} | 跳过蛋={stats['eggs_skipped']} | 自动补漏={'是(恢复' + str(stats['retry_recovered']) + ')' if stats['retry_pass'] else '未触发'} | 跳过宝箱怪={stats['skipped_mimic']} | 无箱点位={stats['unspawned']} | 急停({stop_key_name})={stats['stopped_by_hotkey']} ===")
         log(f"=== 日志已保存: {run_log} ===")
-        log("=== ChestRunner v1.3.2 Exit ===")
+        log("=== ChestRunner v1.3.3 Exit ===")
         if interactive_mode:
             minimize_own_console(restore=True)
             try:
